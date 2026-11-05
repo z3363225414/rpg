@@ -28,10 +28,12 @@
 ## 进度
 
 - [x] 接入 `rpg`，复制 EP05 的工具链和代码，写 `CLAUDE.md`、本文件、`FEEDBACK.md`
+- [x] 史料检索 → `facts.md`（13 条 + 能说 / 不能说；“第一张 RPG 地图 / 第一个 RPG 服务器”查不到公认答案，旁白照实说；盘灵古域作者、分工、时间交叉核实）
+- [x] 分镜旁白 → `script.json`（6 段 22 句，估计 2:40–3:00：村子 → mcMMO / Heroes → 冒险模式、命令方块 → Herobrine's Mansion、Wynncraft（只讲史实）→ 盘灵古域（重点）→ Boss）
 
 ## 下一步
 
-史料检索（计划第 1 步）。
+配音分给 4 个云端会话（R01–R06、R07–R11、R12–R17、R18–R22，各自 `tools/tts.py ep06-rpg --only ...` 后推送 `data/tts/`）；本机同时写 RPG 地图和整期 `scenes.js`。四批都推上来以后：`git pull` → `python3 tools/tts.py ep06-rpg` 出真时间轴。
 
 ## 环境（新会话要先装好）
 
