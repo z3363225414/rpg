@@ -32,9 +32,13 @@
 - [x] 分镜旁白 → `script.json`（6 段 22 句，估计 2:40–3:00：村子 → mcMMO / Heroes → 冒险模式、命令方块 → Herobrine's Mansion、Wynncraft（只讲史实）→ 盘灵古域（重点）→ Boss）
 - [x] 原创 RPG 地图 + 怎么玩 → `src/rpg.js`（不依赖 THREE，`node tools/rpgtest.mjs ep06-rpg` 自检）；整期 `scenes.js`（NPC 对话框、任务栏、怪的名字和血、伤害数字、Boss 血条、冒险模式拆不动、命令方块开门、卡片、封面）；按估计时间轴抽帧看过（修了城墙太暗、背光、Boss 太近、隔墙显示名字）
 
+- [x] **第二轮（用户：更长、更震撼）**：脚本加开场过场 + N00–N07（Bukkit、命令方块升级、bossbar、自定义模型、盘灵古域设定、Drehmal），facts 14–21；画面加开场过场（飞过全图 + “主线任务 · 古城的异变”）、玉剑（自定义模型）、Boss 两阶段（入夜、闪电、召唤三只小怪、紫色光）、挨打镜头歪（原版 hurtCameraEffect）、结尾过场（灯从院子往外一盏盏亮、天亮）；估计 4:00 左右
+
 ## 下一步
 
-配音（4 个云端会话在跑：session_012Uj5yekzAX7Bqid2haxTtQ R01–R06、session_012Uj5ycKWgXaX2JXjdj6eac R07–R11、session_012Uj5ybVhaKuwEJyTYzvevs R12–R17、session_012Uj5ybaqPuNFZmu2KpXm9M R18–R22）。四批都推上来以后：`git pull` → `python3 tools/tts.py ep06-rpg` 出真时间轴 → `node tools/rpgtest.mjs ep06-rpg` → 抽帧复查 → 字体、音效、混音 → 分段渲染。（原计划：配音分给 4 个云端会话（R01–R06、R07–R11、R12–R17、R18–R22，各自 `tools/tts.py ep06-rpg --only ...` 后推送 `data/tts/`）；本机同时写 RPG 地图和整期 `scenes.js`。四批都推上来以后：`git pull` → `python3 tools/tts.py ep06-rpg` 出真时间轴。
+配音：第一批 4 个会话（R01–R22，旧编号不变）+ 第二批 2 个会话（session_012Uj5ydxg7822LHTmdi3ew9 N00–N03、session_012Uj5ydFJCSBSG7GdVJ6Rjk N04–N07）。
+六批都推上来以后：`git pull` → `python3 tools/tts.py ep06-rpg` 出真时间轴 → `node tools/rpgtest.mjs ep06-rpg`（看 LATE / 掉下去）→ 抽帧复查（过场、Boss、结尾）→
+字体裁剪、`render.mjs cues`、`audio.py` 混音、封面 → 分段渲染（多个会话）→ **1080p 先提交** → 预览 → 关定时任务 `trig_01UHVnUX1QFDaHS4zA8Cajmr`。
 
 ## 环境（新会话要先装好）
 

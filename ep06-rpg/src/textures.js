@@ -471,6 +471,7 @@ export const SPRITE_PAL = {
   gem_emerald: { a: '#0b4d20', w: '#d9ffe6', l: '#2fd36a' },
   sword_iron: { a: '#2a2a36', w: '#ffffff', l: '#c8d3db', g: '#c9a227', k: '#6b4a2b' },
   sword_diamond: { a: '#12615b', w: '#e8fffd', l: '#5fe8de', g: '#c9a227', k: '#6b4a2b' },
+  sword_jade: { a: '#0b3d24', w: '#eafff2', l: '#3fd98a', g: '#ffd36a', k: '#8a1f1f' },
   pickaxe_iron: { a: '#3a3a44', w: '#d8dde2', k: '#7a5230' },
   pickaxe_diamond: { a: '#1d4f4b', w: '#7fe9df', k: '#7a5230' },
   chest_iron: { a: '#2a2f36', l: '#b8c2ca', w: '#eef4f8' },

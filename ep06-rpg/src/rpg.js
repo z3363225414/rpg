@@ -47,9 +47,10 @@ export const CHEST = [2, 1, -67];
 put(...CHEST, 'chest_block');
 // ---- 东方风格的古城：石板地、两排红柱子、深色屋顶、金边、灯笼、一池水和一座桥
 box(-10, 11, -1, 0, -73, -98, (x, y, z) => (y < 0 ? 'stone_dark' : (x + z) % 3 === 0 ? 'sandstone' : 'plaster'));
-for (let z = -76; z >= -94; z -= 4) for (const x of [-3, 4]) { box(x, x, 1, 4, z, z, 'wool_red'); put(x, 5, z, 'gold'); }
+for (let z = -76; z >= -94; z -= 4) for (const x of [-3, 4]) { box(x, x, 1, 4, z, z, 'wool_red'); put(x, 5, z, 'glow_gold'); }
 box(-4, 5, 6, 6, -75, -95, 'roof'); box(-3, 4, 7, 7, -75, -95, 'roof'); box(-5, -5, 5, 5, -75, -95, 'roof'); box(6, 6, 5, 5, -75, -95, 'roof');
 clear(-2, 3, 1, 5, -75, -95);
+for (let z = -76; z >= -94; z -= 3) { put(-5, 6, z, 'glow_gold'); put(6, 6, z, 'glow_gold'); }   // 屋檐上的灯（从天上看得见）
 for (let z = -78; z >= -94; z -= 4) for (const x of [-2, 3]) put(x, 4, z, 'glow_gold');
 // 两边的小楼（白墙、红柱、深色屋檐）
 function pavilion(x0, z0, w, d) {
@@ -57,7 +58,7 @@ function pavilion(x0, z0, w, d) {
   box(x0, x1, 1, 3, z0, z1, 'plaster'); clear(x0 + 1, x1 - 1, 1, 3, z0 - 1, z1 + 1);
   for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) box(x, x, 1, 3, z, z, 'wool_red');
   box(x0 - 1, x1 + 1, 4, 4, z0 + 1, z1 - 1, 'roof'); box(x0, x1, 5, 5, z0, z1, 'roof'); box(x0 + 1, x1 - 1, 6, 6, z0 - 1, z1 + 1, 'roof');
-  for (const [x, z] of [[x0 - 1, z0 + 1], [x1 + 1, z0 + 1], [x0 - 1, z1 - 1], [x1 + 1, z1 - 1]]) put(x, 5, z, 'gold');
+  for (const [x, z] of [[x0 - 1, z0 + 1], [x1 + 1, z0 + 1], [x0 - 1, z1 - 1], [x1 + 1, z1 - 1]]) put(x, 5, z, 'glow_gold');
 }
 pavilion(-10, -77, 5, 5); pavilion(7, -80, 5, 6); pavilion(-10, -87, 5, 6);
 // 水池和桥（池子在 z −96..−99，桥在 x 0..1）
@@ -69,10 +70,11 @@ box(-10, 11, -1, 0, -100, -101, 'sandstone');
 box(-3, 4, 1, 1, -100, -101, 'sandstone');
 for (const [y, z] of [[2, -102], [3, -104], [4, -106]]) { put(-4, y, z, 'wool_red'); put(5, y, z, 'wool_red'); }
 // 院子（y = 3，站在 4）和后面的塔
-box(-12, 13, 0, 3, -108, -126, (x, y, z) => (y < 3 ? 'stone_dark' : (x + z) & 1 ? 'sandstone' : 'plaster'));
-for (const [x, z] of [[-11, -108], [12, -108], [-11, -126], [12, -126]]) { box(x, x, 4, 7, z, z, 'wool_red'); put(x, 8, z, 'glow_gold'); }
-for (let k = 0; k < 4; k++) { const r = 5 - k, y = 4 + k * 4, cz = -123; box(0.5 - r, 0.5 + r, y, y + 2, cz + r, cz - r, (x, yy, z) => (Math.abs(x - 0.5) === r || Math.abs(z - cz) === r ? (yy === y + 2 ? 'roof' : 'wool_red') : 'plaster')); box(-r, r + 1, y + 3, y + 3, cz + r + 1, cz - r - 1, 'roof'); }
-put(0, 20, -123, 'gold');
+box(-12, 13, 0, 3, -108, -132, (x, y, z) => (y < 3 ? 'stone_dark' : (x + z) & 1 ? 'sandstone' : 'plaster'));
+for (const [x, z] of [[-11, -108], [12, -108], [-11, -131], [12, -131]]) { box(x, x, 4, 7, z, z, 'wool_red'); put(x, 8, z, 'glow_gold'); }
+// 塔：四层，每层小一圈（整数格子，中心在 x = 0.5、z = −125.5）
+for (let k = 0; k < 4; k++) { const h = 5 - k, y = 4 + k * 4, cz = -125; box(1 - h, h, y, y + 2, cz - h, cz + h - 1, (x, yy, z) => (x === 1 - h || x === h || z === cz - h || z === cz + h - 1 ? (yy === y + 2 ? 'roof' : 'wool_red') : 'plaster')); box(-h, h + 1, y + 3, y + 3, cz - h - 1, cz + h, 'roof'); }
+put(0, 20, -126, 'gold'); put(1, 20, -126, 'gold');
 export const ELDER = [-1.5, 1, -86.5];               // 长老（站着，不走动）
 export const CHIEF = [2.5, 1, -2.5];                 // 村长
 
@@ -108,7 +110,10 @@ export const MOBS = [
   { id: 'z3', kind: 'zombie', pos: [-1.5, 1, -41.5], hp: 20 },
   { id: 's1', kind: 'skeleton', pos: [1.5, 1, -58.5], hp: 20 },
   { id: 's2', kind: 'skeleton', pos: [-0.5, 1, -63.5], hp: 20 },
-  { id: 'boss', kind: 'boss', pos: [0.5, 4, -118.5], hp: 120 },
+  { id: 'boss', kind: 'boss', pos: [0.5, 4, -116.5], hp: 120 },
+  { id: 'm1', kind: 'minion', pos: [-3.5, 4, -115.5], hp: 12 },
+  { id: 'm2', kind: 'minion', pos: [4.5, 4, -115.5], hp: 12 },
+  { id: 'm3', kind: 'minion', pos: [0.5, 4, -118.5], hp: 12 },
 ];
 export const ALLIES = [
   { id: 'a1', name: 'Kiwi', pos: [0.5, 1, -50.5] },
@@ -176,12 +181,26 @@ export function plan(G, A) {
   walk(sec('R16') + 2.4, [[0.5, -92], [0.5, -97.5]], { pitch: -0.05 });
   me.look(sec('R17') + 0.4, { yaw: 0, pitch: 0.3, w: 1.4, vmax: 0.9 });
   walk(sec('R18') + 0.2, [[0.5, -101], [0.5, -108.5]], { pitch: 0.05 });
-  me.look(sec('R19') + 0.3, { at: [0.5, 14, -123], w: 1.4, vmax: 0.9 });
-  // ---- Boss
+  me.look(sec('R19') + 0.3, { at: [0.5, 14, -125], w: 1.4, vmax: 0.9 });
+  // ---- 换武器：自定义模型那一句，手里的剑换成一把“自定义模型”的玉剑
+  me.hold(A.w('N04', '专门') - 0.2, 'sword_jade');
+  // ---- Boss：第一阶段（打掉一半血）→ 入夜、打雷、召唤三只小怪 → 第二阶段打死
+  const tB = sec('R20') + 0.9, p2 = end('N03') + 0.4;
   G.boss.look(sec('R20') - 1.5, { at: me, w: 4 });
-  const fb = fight('boss', sec('R20') + 0.9, [0, 0.55, 1.1, 1.8, 2.35, 2.9, 3.6, 4.15], [0.85, 2.6], { lead: 0.9, dist: 2.6, myDist: 3.4, power: 2.4, up: 3, dmg: [14, 15, 13, 16, 15, 14, 17, 16], mobGait: 'walk' });
+  G.boss.chase(tB - 0.9, me, { dist: 3.1, strafe: 0.12, gait: 'walk', until: p2 - 0.1 });
+  me.look(tB - 0.6, { at: G.boss, w: 5, vmax: 2.6 });
+  me.chase(tB, G.boss, { dist: 2.9, strafe: 0.35, gait: 'walk', until: p2 - 0.2 });
+  const p1Hits = [0, 0.55, 1.1, 1.8], p1Dmg = [14, 15, 13, 16];
+  p1Hits.forEach((dt, i) => { const t = tB + dt; me.swing(t - 0.05, 'attack'); G.boss.hurtBy(t, me, { power: 2.4, up: 3 }); hits.push([t, 'me', 'boss', p1Dmg[i]]); });
+  [0.85, 2.6].forEach(dt => { const t = tB + dt; G.boss.swing(t - 0.05, 'attack'); me.hurtBy(t, G.boss, { power: 2.6, up: 3.8 }); hits.push([t, 'boss', 'me', 3]); });
+  // 第二阶段：Boss 停下来吼一声（站着不动），小怪从院子两边冲过来
+  G.p2 = p2; G.spawn = p2 + 0.6;
+  me.look(p2 + 0.1, { at: [G.boss.x, 7.5, -117], w: 3, vmax: 1.6 });
+  const k1 = fight('m1', p2 + 1.5, [0, 0.5, 1.0], [0.3], { lead: 0.8, dist: 1.5 });
+  const k2 = fight('m2', k1 + 0.6, [0, 0.5, 1.0], [], { lead: 0.9, dist: 1.5 });
+  const k3 = fight('m3', k2 + 0.6, [0, 0.45, 0.9], [], { lead: 1.0, dist: 1.5 });
+  const fb = fight('boss', k3 + 0.7, [0, 0.55, 1.1, 1.7], [0.4], { lead: 0.9, dist: 3.1, myDist: 2.9, power: 2.4, up: 3, dmg: [15, 16, 14, 17] });
   G.bossDie = fb;
-  me.look(fb + 1.4, { yaw: 0, pitch: 0.2, w: 1.6, vmax: 1.0 });
-  me.look(sec('R22') + 0.3, { at: [0.5, 16, -123], w: 1.2, vmax: 0.8 });
+  me.look(fb + 1.0, { yaw: 0, pitch: 0.2, w: 1.6, vmax: 1.0 });
   G.hits = hits;
 }

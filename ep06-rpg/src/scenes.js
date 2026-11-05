@@ -16,7 +16,7 @@ import * as R from './rpg.js';
 export const SCENES = {};
 
 // =================================================================== 地图
-const SKIP = new Set(['chest_block']);
+const SKIP = new Set(['chest_block', 'glow_gold']);          // 金色的灯单独做（入夜熄灭、打完 Boss 一盏盏亮起来）
 function rpgWorld() {
   return once('rpg', () => {
     const st = new Stage({ preset: 'cine_morning', focus: [0, 0, -40], shadowSpan: 36, clouds: true, cloudY: 52 });
@@ -39,11 +39,18 @@ function rpgWorld() {
     plate.position.set(R.PLATE[0] + 0.5, R.PLATE[1] + 0.03, R.PLATE[2] + 0.5); plate.receiveShadow = true; st.add(plate);
     // 命令方块亮一下的光
     const cmdGlow = new THREE.PointLight('#ffb070', 0, 5, 1.6); cmdGlow.position.set(R.CMD[0] + 0.5, R.CMD[1] + 0.9, R.CMD[2] + 0.9); st.add(cmdGlow);
+    const lamps = [];
+    for (const [k, type] of R.CELLS) { if (type !== 'glow_gold') continue; const [x, y, z] = k.split(',').map(Number); const on = blockMesh('glow_gold', 1), off = blockMesh('dark_planks', 1); for (const m of [on, off]) { m.position.set(x + 0.5, y + 0.5, z + 0.5); st.add(m); } lamps.push({ on, off, d: Math.hypot(x + 0.5 - 0.5, z + 0.5 + 116) }); }
+    lamps.sort((a, b) => a.d - b.d); lamps.forEach((l, i) => { l.rank = i; });
+    // 闪电：几段折线（细长的发光方块）
+    const boltMat = new THREE.MeshBasicMaterial({ color: '#e8f0ff', toneMapped: false, fog: false });
+    const bolts = [[-7, -112], [8, -121], [-4, -127], [6, -110]].map(([bx, bz], k) => { const g = new THREE.Group(); let x = bx, y = 40, z = bz; const r0 = rng(50 + k); while (y > 4) { const nx = x + (r0() - 0.5) * 3, ny = y - 3 - r0() * 3, nz = z + (r0() - 0.5) * 3; const len = Math.hypot(nx - x, ny - y, nz - z); const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, len, 0.18), boltMat); m.position.set((x + nx) / 2, (y + ny) / 2, (z + nz) / 2); m.lookAt(nx, ny, nz); m.rotateX(Math.PI / 2); g.add(m); x = nx; y = ny; z = nz; } g.visible = false; st.add(g); return g; });
+    const aura = new THREE.PointLight('#c080ff', 0, 12, 1.4); st.add(aura);
     const fx = new Bursts(1600); st.add(fx.mesh);
     const motes = new Motes(240, [[-16, 0, -130], [16, 16, 8]], { color: '#fff6e0', size: 0.04, opacity: 0.3, seed: 9 }); st.add(motes);
     const mists = [mistLayer({ y: -6, color: '#ffffff', opacity: 0.25, z: -60 })];
     mists.forEach(m => st.add(m.mesh || m));
-    return { st, v, gate, chest, chief, elder, plate, cmdGlow, fx, motes, mists };
+    return { st, v, gate, chest, chief, elder, plate, cmdGlow, fx, motes, mists, lamps, bolts, aura };
   });
 }
 
@@ -69,7 +76,7 @@ function makeHand() {
   root.add(sway); sway.add(equip); equip.add(swing); swing.add(grip);
   grip.add(arm); arm.position.set(0, -6 * PX, 0);
   const hand = new THREE.Group(); hand.position.set(0, -11 * PX, -1 * PX); grip.add(hand);
-  const items = { sword_iron: itemMesh('sword', 'sword_iron', 0.62), sword_diamond: itemMesh('sword', 'sword_diamond', 0.62) };
+  const items = { sword_iron: itemMesh('sword', 'sword_iron', 0.62), sword_diamond: itemMesh('sword', 'sword_diamond', 0.62), sword_jade: itemMesh('sword', 'sword_jade', 0.66) };
   let cur = null;
   return {
     group: root,
@@ -92,9 +99,9 @@ function makeHand() {
 }
 
 // =================================================================== 怪、Boss、别的玩家
-const TINT = { zombie: '#7fae6a', skeleton: '#dcdcd2', boss: '#a07ac8' };
+const TINT = { zombie: '#7fae6a', skeleton: '#dcdcd2', boss: '#a07ac8', minion: '#b48ad8' };
 function makeMob(kind) {
-  const P = makePlayer({ skin: { shirt: kind === 'zombie' ? '#2f8f8f' : kind === 'boss' ? '#2a1e36' : '#bdbdb4', seed: kind.length } });
+  const P = makePlayer({ skin: { shirt: kind === 'zombie' ? '#2f8f8f' : kind === 'boss' || kind === 'minion' ? '#2a1e36' : '#bdbdb4', seed: kind.length } });
   P.material.color.set(TINT[kind]);
   if (kind === 'skeleton') [P.armR, P.armL, P.legR, P.legL].forEach(p => p.scale.set(0.5, 1, 0.5));
   if (kind === 'boss') P.group.scale.setScalar(1.7);
@@ -118,11 +125,35 @@ function poseAgent(P, a, t, o = {}) {
   return s;
 }
 
+// =================================================================== 过场（RPG 地图开场 / 结尾的“过场动画”：镜头沿平滑样条飞，不抖）
+function TT() { const G = game(); return once('TT', () => ({ introEnd: L('R01').start - 0.4, p2: G.p2, fly0: L('N07').start - 0.4, dawn: L('R21').start })); }
+function cat(p0, p1, p2, p3, u) { const u2 = u * u, u3 = u2 * u; return p1.map((_, i) => 0.5 * (2 * p1[i] + (-p0[i] + p2[i]) * u + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * u2 + (-p0[i] + 3 * p1[i] - 3 * p2[i] + p3[i]) * u3)); }
+function spline(keys, k) { const n = keys.length - 1, f = clamp(k) * n, i = Math.min(n - 1, Math.floor(f)), u = f - i; const g = j => keys[Math.max(0, Math.min(n, j))]; return cat(g(i - 1), g(i), g(i + 1), g(i + 2), u); }
+const eyeOf = (a, t) => { const s = sample(a, t), cp = Math.cos(s.pitch); return { pos: [s.x, s.y + s.eye, s.z], tgt: [s.x + Math.sin(s.yaw) * cp * 6, s.y + s.eye + Math.sin(s.pitch) * 6, s.z - Math.cos(s.yaw) * cp * 6] }; };
+function cutCam(t) {
+  const T = TT(), G = game();
+  if (t < T.introEnd) {
+    const e = eyeOf(G.me, T.introEnd), k = E.inOutSine(t / T.introEnd);
+    const P = [[22, 34, -150], [12, 18, -106], [7, 12, -70], [8, 9, -38], [0.5, 4.6, 11], e.pos];
+    const Q = [[0.5, 10, -122], [0, 4, -84], [0, 3, -47], [0, 2, -14], [0.5, 2.3, -2], e.tgt];
+    return { pos: spline(P, k), tgt: spline(Q, k) };
+  }
+  if (t >= T.fly0) {
+    const e = eyeOf(G.me, T.fly0), k = E.inOutSine(clamp((t - T.fly0) / (TL.duration - T.fly0)));
+    const P = [e.pos, [0.5, 14, -108], [-9, 19, -96], [9, 22, -76], [3, 27, -60], [0.5, 31, -52]];
+    const Q = [e.tgt, [0.5, 4, -90], [0.5, 4, -84], [0.5, 4, -92], [0.5, 8, -106], [0.5, 10, -122]];
+    return { pos: spline(P, k), tgt: spline(Q, k) };
+  }
+  return null;
+}
+
 // =================================================================== 每一帧
 function skyAt(t) {
-  const m = once('sky', () => [['cine_morning', 0], ['cine_day', L('R05').start], ['cine_day', L('R14').start - 2], ['cine_morning', L('R16').start], ['cine_morning', TL.duration + 2]]);
-  for (let i = 0; i < m.length - 1; i++) if (t < m[i + 1][1]) return m[i][0] === m[i + 1][0] ? m[i][0] : mixPreset(m[i][0], m[i + 1][0], E.inOutSine(prog(t, m[i][1], m[i + 1][1] - m[i][1])));
-  return m[m.length - 1][0];
+  const T = TT(); const m = once('sky', () => [['cine_morning', 0], ['cine_day', L('R05').start], ['cine_day', L('R14').start - 2], ['cine_morning', L('R16').start], ['cine_morning', T.p2], ['night', T.p2 + 1.6], ['night', T.dawn], ['cine_morning', T.dawn + 5], ['cine_morning', TL.duration + 2]]);
+  const NIGHT = once('nightPreset', () => mixPreset('cine_moon', 'cine_dusk', 0.38));
+  const P = n => (n === 'night' ? NIGHT : n);
+  for (let i = 0; i < m.length - 1; i++) if (t < m[i + 1][1]) return m[i][0] === m[i + 1][0] ? P(m[i][0]) : mixPreset(P(m[i][0]), P(m[i + 1][0]), E.inOutSine(prog(t, m[i][1], m[i + 1][1] - m[i][1])));
+  return P(m[m.length - 1][0]);
 }
 const inDungeon = s => s.z < -47.3 && s.z > -72.5;
 function gameFrame(t) {
@@ -134,8 +165,15 @@ function gameFrame(t) {
     for (const [tt, who, tgt] of G.hits) { if (who !== 'me') continue; const s = sample(G[tgt], tt); S.fx.add(tt, [s.x, s.y + (tgt === 'boss' ? 2.2 : 1.2), s.z], { n: 10, speed: 1.4, gravity: 6, size: 0.06, colors: ['#ff5555', '#aa2222'], seed: Math.round(tt * 31), life: 0.5 }); }
     for (const m of R.MOBS) { const a = G[m.id]; if (a.deadAt === Infinity) continue; const s = sample(a, a.deadAt); S.fx.add(a.deadAt + 0.95, [s.x, s.y + 0.6, s.z], { n: m.id === 'boss' ? 160 : 36, speed: m.id === 'boss' ? 3 : 1.2, gravity: -0.6, size: m.id === 'boss' ? 0.16 : 0.12, colors: m.id === 'boss' ? ['#ffd36a', '#fff2b0', '#ffffff'] : ['#ffffff', '#dddddd'], seed: 40 + m.id.length, life: 1.2, up: 0.6 }); }
     S.fx.add(G.openAt, [R.CMD[0] + 0.5, R.CMD[1] + 1.1, R.CMD[2] + 0.5], { n: 24, speed: 0.8, gravity: -1, size: 0.07, colors: ['#ffd090', '#ffffff'], seed: 7, life: 0.9 });
+    for (const id of ['m1', 'm2', 'm3']) { const s0 = sample(G[id], G.spawn); S.fx.add(G.spawn, [s0.x, s0.y + 0.8, s0.z], { n: 50, speed: 1.6, gravity: -0.8, size: 0.12, colors: ['#8a4ad8', '#d0a0ff', '#2a1040'], seed: 90 + id.charCodeAt(1), life: 1.0 }); }
+    S.fx.add(G.p2, [0.5, 6.5, -116.5], { n: 120, speed: 4, gravity: 1, size: 0.12, colors: ['#8a4ad8', '#ffffff'], seed: 99, life: 1.2 });
     S.burst = true;
   }
+  // 金色的灯：Boss 第二阶段一入夜就灭；打完以后从院子往外一盏盏亮
+  { const T = TT(); S.lamps.forEach(l => { const lit = !(t >= T.p2 + 0.4 && t < T.fly0 + 1.2 + l.rank * 0.11); l.on.visible = lit; l.off.visible = !lit; }); }
+  // 闪电
+  { const T = TT(), G2 = game(); const lt = [T.p2 + 0.15, T.p2 + 2.4, T.p2 + 4.6, G2.bossDie - 0.25]; S.bolts.forEach((b, k) => { b.visible = t >= lt[k] && t < lt[k] + 0.22; }); }
+  { const T = TT(), G2 = game(), b = sample(G2.boss, Math.min(t, G2.bossDie)); S.aura.position.set(b.x, b.y + 3, b.z); S.aura.intensity = 6 * env(t, T.p2, G2.bossDie + 0.6, 0.8, 0.6); }
   // 大门：命令方块执行的那一刻消失；命令方块亮一下
   S.gate.forEach(m => { m.visible = t < G.openAt; });
   S.cmdGlow.intensity = 3.5 * env(t, G.openAt - 0.15, G.openAt + 1.2, 0.1, 0.8);
@@ -150,13 +188,18 @@ function gameFrame(t) {
     for (const m of R.MOBS) { const P = makeMob(m.kind); st.add(P); S.models[m.id] = P; }
     S.allies = R.ALLIES.map((a, k) => { const P = makePlayer({ classic: ['alex_blue', 'steve_red'][k] }); st.add(P); P.hold(itemMesh('sword', 'sword_iron', 0.5)); return P; });
   }
-  for (const m of R.MOBS) poseAgent(S.models[m.id], G[m.id], t, { zombieArms: m.kind !== 'boss' && m.kind === 'zombie' });
+  for (const m of R.MOBS) poseAgent(S.models[m.id], G[m.id], t, { zombieArms: m.kind === 'zombie' || m.kind === 'minion', from: m.kind === 'minion' ? G.spawn : undefined });
   R.ALLIES.forEach((a, k) => poseAgent(S.allies[k], G[a.id], t, { from: L('R12').start - 1.6 }));
   // 我：相机 = 眼睛
-  const bv = placeCamera(st.camera, me);
+  // 挨打时镜头往一边歪一下（原版的 hurtCameraEffect：10 tick，sin(k⁴·π)·14°）
+  let roll = 0; for (const kk of G.me.kicks) if (t >= kk.t && t < kk.t + 0.5) { const k = 1 - (t - kk.t) / 0.5; roll = -Math.sin(k * k * k * k * Math.PI) * 14 * Math.PI / 180; }
+  const bv = placeCamera(st.camera, me, { roll });
+  const cut = cutCam(t);
+  if (cut) { st.camera.rotation.order = 'YXZ'; st.camera.position.set(...cut.pos); st.camera.lookAt(...cut.tgt); st.camera.updateMatrixWorld(); }
   if (st.camera.fov !== 70) { st.camera.fov = 70; st.camera.updateProjectionMatrix(); }
-  st.focus.set(me.x, me.y, me.z); st.placeSun();
+  st.focus.set(cut ? cut.tgt[0] : me.x, cut ? cut.tgt[1] - 2 : me.y, cut ? cut.tgt[2] : me.z); st.placeSun();
   if (!S.hand) { S.hand = makeHand(); st.camera.add(S.hand.group); }
+  S.hand.group.visible = !cut;
   S.hand.update(me, swingAt(G.me, t), heldAt(G.me, t), bv);
   if (S.coverMe) S.coverMe.group.visible = false;
   return st;
@@ -210,7 +253,7 @@ function mobLabels(g, t, st) {
   const G = game();
   for (const m of R.MOBS) {
     if (m.id === 'boss') continue;
-    const a = G[m.id]; if (t >= a.deadAt + 0.6) continue;
+    const a = G[m.id]; if (t >= a.deadAt + 0.6 || (m.kind === 'minion' && t < G.spawn)) continue;
     const s = sample(a, Math.min(t, a.deadAt));
     const zone = z => (z > -47 ? 0 : z > -72.5 ? 1 : 2);
     if (zone(s.z) !== zone(st.camera.position.z)) continue;           // 隔着墙的怪不显示名字
@@ -218,7 +261,7 @@ function mobLabels(g, t, st) {
     const d = Math.hypot(s.x - st.camera.position.x, s.z - st.camera.position.z); if (d > 14) continue;
     const hp = G.hpAt(m.id, t), k = clamp(1.4 - d / 14);
     g.save(); g.globalAlpha = k;
-    HUD.mcText(g, `${m.kind === 'zombie' ? '僵尸' : '骷髅'}  ${hp}/${m.hp}`, p[0], p[1], { size: 26, color: hp < m.hp / 2 ? '#ff5555' : '#ffffff', align: 'center' });
+    HUD.mcText(g, `${{ zombie: '僵尸', skeleton: '骷髅', minion: '小妖' }[m.kind]}  ${hp}/${m.hp}`, p[0], p[1], { size: 26, color: hp < m.hp / 2 ? '#ff5555' : '#ffffff', align: 'center' });
     g.restore();
   }
   for (const [tt, who, tgt, dmg] of G.hits) {
@@ -238,8 +281,26 @@ function bossBar(g, t) {
   g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x, y, w * hp, 4);
   g.restore();
 }
+function cutsceneOverlay(g, t) {
+  const T = TT(), inA = t < T.introEnd + 0.3, inB = t >= T.fly0 - 0.3;
+  const bar = inA ? 1 - prog(t, T.introEnd - 0.5, 0.8) : prog(t, T.fly0 - 0.3, 0.8);
+  if (bar > 0) { g.fillStyle = '#000'; g.fillRect(0, 0, W, 96 * bar); g.fillRect(0, H - 96 * bar, W, 96 * bar); }
+  const a = env(t, 2.2, T.introEnd - 1.4, 0.6, 0.6);
+  if (a > 0) {
+    g.save(); g.globalAlpha = a;
+    O.kicker(g, '主线任务', W / 2, H / 2 - 92, 1, { size: 30, spacing: 16, color: '#ffd36a', family: O.FONT.serif, weight: 600 });
+    O.txt(g, '古城的异变', W / 2, H / 2 + 20, { size: 120, family: O.FONT.serif, weight: 900, color: O.COL.bone, spacing: 18, align: 'center', shadowBlur: 30, shadowColor: 'rgba(0,0,0,0.7)' });
+    g.fillStyle = '#c9a227'; const wv = 520 * E.outCubic(prog(t, 2.4, 1.2)); g.fillRect(W / 2 - wv / 2, H / 2 + 56, wv, 3);
+    g.restore();
+  }
+  return inA || inB;
+}
 function gameOverlay(g, t, s, st) {
-  const G = game();
+  const G = game(), T = TT();
+  // 闪电：整个屏幕白一下
+  for (const lt of [T.p2 + 0.15, T.p2 + 2.4, T.p2 + 4.6, G.bossDie - 0.25]) { const k = 1 - (t - lt) / 0.35; if (k > 0 && k <= 1) { g.fillStyle = `rgba(235,240,255,${0.55 * k * k})`; g.fillRect(0, 0, W, H); } }
+  const cut = cutsceneOverlay(g, t);
+  if (cut) { endCard(g, t); return; }
   HUD.crosshair(g, 0.9);
   const lvl = t >= G.levelUp ? (t >= G.bossDie + 0.5 ? 5 : 2) : 1;
   const held = heldAt(G.me, t).item;
@@ -248,7 +309,7 @@ function gameOverlay(g, t, s, st) {
   // 任务栏（右边的计分板位置）
   const steps = [[0, '和村长说话'], [L('R02').start + 1, '前往北边的古城'], [L('R05').start, '清理田野里的僵尸'], [L('R08').start, '打开城门'], [G.openAt + 1, '穿过地牢'], [L('R14').start, '找到古城的长老'], [L('R18').start + 1, '登上院子'], [L('R20').start, '击败古城之主'], [G.bossDie + 0.6, '任务完成！']];
   let cur = steps[0][1]; for (const [t0, s0] of steps) if (t >= t0) cur = s0;
-  const kills = R.MOBS.filter(m => G[m.id].deadAt <= t).length;
+  const kills = R.MOBS.filter(m => G[m.id].deadAt <= t).length;   // 一共 9 个（含 Boss 召唤的 3 只小怪）
   HUD.scoreboard(g, '任务：古城的异变', [], [['目标：', cur], ['击败：', `${kills}/${R.MOBS.length}`], ['等级：', `Lv.${lvl}`]], { alpha: 0.95 });
   // 对话框
   dialog(g, t, 0.4, L('R02').start + 0.6, '村长', '勇者，你终于来了！北边的古城出事了……');
@@ -262,22 +323,33 @@ function gameOverlay(g, t, s, st) {
    [G.levelUp, '技能升级！', '剑术 升到 2 级', 'sprite:sword:sword_iron'],
    [G.openAt + 0.4, '进度达成！', '命令方块 · 1.4.2', 'tile:cmd'],
    [G.chestT + 1.0, '获得装备！', '钻石剑', 'sprite:sword:sword_diamond'],
+   [wordTime('N04', '专门') + 0.4, '获得装备！', '玉剑（自定义模型）', 'sprite:sword:sword_jade'],
+   [G.p2 + 0.3, 'Boss 进入第二阶段！', '它召唤了三只小怪', 'tile:obsidian', { color: '#ff5555' }],
    [L('R14').start + 0.6, '进度达成！', '来到东方古城', 'tile:roof'],
    [G.bossDie + 0.6, '任务完成！', '古城之主已被击败', 'tile:gold', { color: '#ff77ff' }],
   ].forEach(([t0, a, b, icon, o]) => toast(g, t, t0, a, b, icon, o));
   // 卡片
   card(g, t, L('R04').start + 0.2, L('R04').end + 0.4, '第一张 RPG 地图 / 第一个 RPG 服务器', '查不到公认的答案');
   card(g, t, L('R05').start + 0.3, L('R06').end, 'MCMMO · NOSSR50 · 2011', '技能越用越高；灵感来自《上古卷轴：晨风》（作者自述）');
+  card(g, t, L('N01').start + 0.3, L('N01').end + 0.4, 'BUKKIT · 2010 年底开始开发', '服务器从此可以装上各种插件');
   card(g, t, L('R07').start + 0.3, L('R07').end + 0.4, 'HEROES 插件', '为一个角色扮演服务器而写：选职业、学技能');
   card(g, t, L('R08').start + 0.3, L('R09').start, 'JAVA 版 1.3.1 · 2012.08.01', '冒险模式：给玩家自制地图用');
   card(g, t, L('R09').start + 0.3, L('R10').end, 'JAVA 版 1.4.2 · 2012.10.25', '命令方块：“给冒险地图用的”');
+  card(g, t, L('N02').start + 0.3, L('N02').end + 0.4, '命令方块的升级', '1.9 连锁 / 循环 · 1.12 函数 · 1.13 数据包');
   card(g, t, L('R11').start + 0.3, L('R12').start, 'HEROBRINE\'S MANSION · HYPIXEL · 2012.11', '探索、捡装备、打 Boss');
   card(g, t, L('R13').start + 0.3, L('R13').end + 0.4, '吉尼斯世界纪录 · 2017', '我的世界里最大的 MMORPG（Wynncraft，2013 年开服）');
+  card(g, t, L('N04').start + 0.3, L('N04').end + 0.4, '自定义模型', '1.9 按耐久度换模型 · 1.14（2019）CustomModelData');
   card(g, t, L('R15').start + 0.3, L('R16').start, '盘灵古域 · 2012.09 开工', '水狼阳介（策划）· MayorTW（建造）· 红石口袋（命令）');
   card(g, t, L('R16').start + 0.3, L('R17').start, '盘灵古域 · 2015.04 发布', '原版 1.8 + 专属材质包 · 东方玄幻');
+  card(g, t, L('N05').start + 0.3, L('N05').end + 0.4, '盘灵古域 · 按攻略和百科的介绍', '人、仙、妖等种族 · 战士、弓箭手、炼丹师');
   card(g, t, L('R17').start + 0.3, L('R17').end + 0.4, '盘灵古域 · 按介绍', '两万多个命令方块 · 七百多个 NPC · 十万字剧情');
   card(g, t, L('R18').start + 0.3, L('R18').end + 0.4, '梦回盘灵 · 2021', '扩展包：在新版本里接着玩');
   card(g, t, L('R19').start + 0.3, L('R19').end + 0.4, '亡灵战争 系列', '国内玩家团队做的 RPG 地图');
+  card(g, t, L('N06').start + 0.3, L('N06').end + 0.4, 'DREHMAL: APOTHEOSIS · 2023 测试版', '十几人、三年多：一整片能自由探索的大陆');
+  card(g, t, L('N03').start + 0.2, L('N03').end + 0.4, '/BOSSBAR · JAVA 版 1.13 · 2018', '地图作者自己给 Boss 做的血条', { y: 112 });
+  endCard(g, t);
+}
+function endCard(g, t) {
   const tEnd = L('R22').end;
   card(g, t, L('R22').start + 0.2, tEnd + 1.6, '评论区见', '你还记得的第一个 RPG 任务是什么？', { size: 38 });
   const tb = tEnd + 0.6;
@@ -291,8 +363,9 @@ function gameCues() {
   const G = game(), out = [];
   for (const [tt, who] of G.hits) out.push({ t: tt, sfx: who === 'me' ? 'hit' : 'hit' });
   for (const m of R.MOBS) if (G[m.id].deadAt < Infinity) out.push({ t: G[m.id].deadAt + 0.9, sfx: m.id === 'boss' ? 'confetti' : 'pop' });
+  { const T = TT(); [T.p2 + 0.15, T.p2 + 2.4, T.p2 + 4.6, G.bossDie - 0.25].forEach(tt => out.push({ t: tt, sfx: 'boom' })); out.push({ t: G.spawn, sfx: 'whoosh' }, { t: wordTime('N04', '专门'), sfx: 'equip' }); }
   out.push({ t: G.levelUp, sfx: 'ding' }, { t: G.openAt, sfx: 'click' }, { t: G.openAt + 0.05, sfx: 'place' }, { t: G.chestT, sfx: 'chest' }, { t: G.chestT + 1.2, sfx: 'equip' }, { t: G.bossDie + 0.6, sfx: 'coin' });
-  [['soft', 0], ['light', L('R03').start], ['mid', L('R05').start], ['light', L('R08').start], ['mid', L('R11').start], ['melody', L('R14').start], ['sparkle', L('R17').start], ['mid', L('R20').start - 0.5], ['finale', G.bossDie + 0.5]].forEach(([name, t]) => out.push({ t, sfx: 'score', name }));
+  [['soft', 0], ['sparkle', 0.2], ['soft', TT().introEnd], ['light', L('R03').start], ['mid', L('R05').start], ['light', L('R08').start], ['mid', L('R11').start], ['melody', L('R14').start], ['sparkle', L('R17').start], ['mid', L('R20').start - 0.5], ['mid', G.p2], ['finale', G.bossDie + 0.5]].forEach(([name, t]) => out.push({ t, sfx: 'score', name }));
   return out.filter(c => isFinite(c.t)).sort((a, b) => a.t - b.t);
 }
 const subLift = () => H - HUD.HUD_TOP + 8;
@@ -305,11 +378,11 @@ window.__T = () => { const G = game(); return { openAt: G.openAt, levelUp: G.lev
 
 // =================================================================== 封面（16:9 和 4:3）：古城的院子，一个拿剑的人背对镜头，前面是 Boss 和塔
 function coverStage() {
-  const G = game(), st = gameFrame(L('R20').start + 1.0), S = rpgWorld();
+  const G = game(), st = gameFrame(L('R20').start + 1.6), S = rpgWorld();
   st.setPreset('cine_morning');
   if (S.hand) S.hand.group.visible = false;
   if (!S.coverMe) { S.coverMe = makePlayer({ skin: { shirt: '#3a7bd5', seed: 2 } }); S.coverMe.hold(itemMesh('sword', 'sword_diamond', 0.5)); st.add(S.coverMe); }
-  S.coverMe.group.visible = true; at(S.coverMe, 0.5, 4, -110.5, Math.PI); S.coverMe.pose({ look: [0, 0.1], swing: 0.25 });
+  S.coverMe.group.visible = true; at(S.coverMe, 0.5, 4, -111.5, Math.PI); S.coverMe.pose({ look: [0, 0.1], swing: 0.25 });
   st.focus.set(0, 4, -116); st.placeSun();
   return st;
 }
