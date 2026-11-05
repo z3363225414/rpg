@@ -162,6 +162,10 @@ const TILE_DEFS = {
   copper: () => bevel('#c46a3c', '#f0a070', '#8a4220', (x, y) => ((x * 3 + y) % 7 === 0 ? hex('#d88050') : null)),
   craft_top: craftTop, craft_side: craftSide, glass, lantern, snow, clay, dark_planks: darkPlanks,
   cobble, water, lava, ice, farmland_top: farmland, wheat,
+  // 命令方块：棕橙色的底、中间一个小方框（原创的像素画，只取“命令方块”的大意）
+  cmd: () => bevel('#c47a46', '#e8a874', '#7a4422', (x, y) => ((x >= 4 && x <= 11 && (y === 4 || y === 11)) || (y >= 4 && y <= 11 && (x === 4 || x === 11)) ? hex('#3a2a20') : (x >= 6 && x <= 9 && y >= 6 && y <= 9) ? hex('#f0d0a0') : null)),
+  roof: () => paint(46, (x, y, r) => mul(hex(y % 4 === 3 ? '#1f2630' : '#36404c'), 0.92 + r() * 0.1)),
+  plaster: () => paint(47, noiseOf(P(['#ece6d8', '#e4ddcc', '#f2ede2']))),
   glow_white: () => glow('#fff4d0'), glow_gold: () => glow('#ffd36a'), stone_dark: () => stone(34, ['#5b5b60', '#636369', '#55555a']),
 };
 for (const [name, c] of Object.entries(TEAM_HEX)) TILE_DEFS['wool_' + name] = () => wool(c);

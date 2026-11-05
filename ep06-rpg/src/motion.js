@@ -62,6 +62,7 @@ export class Sim {
     for (const a of this.agents) a.begin(n);
     for (let i = 0; i < n; i++) {
       const t = i * DT;
+      this.world.now = t;                    // 世界里随时间变化的东西（例如命令方块开的门）按它判断
       for (const a of this.agents) a.step(t);
       for (const a of this.agents) a.record(i);
     }

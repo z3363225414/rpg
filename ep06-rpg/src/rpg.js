@@ -1,0 +1,187 @@
+// EP06 RPG · 一张原创的 RPG 地图（方块坐标）和“我”怎么玩（任务脚本）。不依赖 THREE：tools/rpgtest.mjs 可以直接在 node 里跑模拟自检。
+// 坐标：y 是方块所在的格子（站在 y + 1）；往北是 −z（yaw 0），往东是 +x。
+// 路线：村子（村长交任务）→ 田野（打僵尸、剑术升级）→ 城墙（冒险模式拆不动方块；踩压力板 → 命令方块开门）→
+//       地牢（打骷髅、开箱拿装备、别的玩家跑过去）→ 东方风格的古城（桥、长老、台阶）→ 院子里的 Boss。
+// 画面里的地图全部是原创的，不仿制任何真实地图（facts.md 末尾的约定）。
+
+export const CELLS = new Map();
+const put = (x, y, z, type) => CELLS.set(`${x},${y},${z}`, type);
+const del = (x, y, z) => CELLS.delete(`${x},${y},${z}`);
+const box = (x0, x1, y0, y1, z0, z1, type) => { for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let z = Math.min(z0, z1); z <= Math.max(z0, z1); z++) put(x, y, z, typeof type === 'function' ? type(x, y, z) : type); };
+const clear = (x0, x1, y0, y1, z0, z1) => { for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let z = Math.min(z0, z1); z <= Math.max(z0, z1); z++) del(x, y, z); };
+const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+// ---- 地面：村子和田野是草地，中间一条土路
+box(-16, 16, -1, -1, 8, -47, 'dirt');
+box(-16, 16, 0, 0, 8, -47, (x, y, z) => (x >= 0 && x <= 1 && z <= 5 ? 'dirt' : 'grass'));
+// ---- 村子：三座小木屋（原木柱、木板墙、深色屋顶），一口井，几根灯柱
+function house(x0, z0, w, d, door) {
+  const x1 = x0 + w - 1, z1 = z0 - d + 1;
+  box(x0, x1, 1, 3, z0, z1, (x, y, z) => ((x === x0 || x === x1) && (z === z0 || z === z1) ? 'log' : 'planks'));
+  clear(x0 + 1, x1 - 1, 1, 3, z0 - 1, z1 + 1);
+  const [dx, dz] = door; clear(dx, dx, 1, 2, dz, dz);
+  box(x0 - 1, x1 + 1, 4, 4, z0 + 1, z1 - 1, 'dark_planks'); box(x0, x1, 5, 5, z0, z1, 'dark_planks'); box(x0 + 1, x1 - 1, 6, 6, z0 - 1, z1 + 1, 'dark_planks');
+  put(x0, 2, z0 - 2, 'glass'); put(x1, 2, z0 - 2, 'glass');
+}
+house(-9, -1, 5, 5, [-5, -3]);
+house(5, -9, 5, 5, [5, -11]);
+house(-9, -13, 5, 5, [-5, -15]);
+box(4, 6, 1, 1, 1, -1, 'cobble'); put(5, 1, 0, 'water');
+for (const [x, z] of [[-2, 2], [3, -6], [-2, -12], [3, -18]]) { box(x, x, 1, 2, z, z, 'log'); put(x, 3, z, 'lantern'); }
+// 田野里的树
+export const TREES = [];
+for (const [x, z] of [[-10, -26], [9, -24], [-7, -38], [11, -34], [-13, -31], [7, -43]]) { box(x, x, 1, 4, z, z, 'log'); TREES.push([x, z]); for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = 3; dy <= 5; dy++) { if (Math.abs(dx) + Math.abs(dz) > (dy === 5 ? 1 : 3) || (dx === 0 && dz === 0 && dy < 5)) continue; if (hash(x + dx, z + dz + dy) < 0.12) continue; put(x + dx, dy, z + dz, 'leaves'); } }
+// ---- 城墙和大门（门是两格宽三格高的铁块；踩压力板以后命令方块把它“删掉”）
+box(-16, 16, 1, 5, -47, -47, (x, y) => (y <= 2 ? ((x * 3 + y * 5) % 7 === 0 ? 'cobble' : 'stone') : 'plaster')); box(-16, 16, 6, 6, -47, -47, (x) => (x & 1 ? 'cobble' : 'stone'));
+export const GATE = [];
+for (let x = 0; x <= 1; x++) for (let y = 1; y <= 3; y++) { put(x, y, -47, 'iron'); GATE.push([x, y, -47]); }
+export const CMD = [-2, 1, -46];                      // 命令方块（摆在墙根下，看得见）
+put(...CMD, 'cmd');
+export const PLATE = [0, 1, -45];                     // 压力板（不挡路）
+export const PUNCH = [3, 3, -47];                     // 冒险模式：打这块墙，拆不动
+// ---- 地牢：石头走廊，顶上封死，墙上挂灯
+box(-3, 4, 0, 0, -48, -72, 'stone_dark'); box(-3, -3, 1, 4, -48, -72, 'stone_dark'); box(4, 4, 1, 4, -48, -72, 'stone_dark'); box(-3, 4, 5, 5, -48, -72, 'obsidian');
+for (let z = -50; z >= -70; z -= 5) { put(-3, 3, z, 'glow_white'); put(4, 3, z, 'glow_white'); }
+// 地牢入口就是城墙上的大门
+export const CHEST = [2, 1, -67];
+put(...CHEST, 'chest_block');
+// ---- 东方风格的古城：石板地、两排红柱子、深色屋顶、金边、灯笼、一池水和一座桥
+box(-10, 11, -1, 0, -73, -98, (x, y, z) => (y < 0 ? 'stone_dark' : (x + z) % 3 === 0 ? 'sandstone' : 'plaster'));
+for (let z = -76; z >= -94; z -= 4) for (const x of [-3, 4]) { box(x, x, 1, 4, z, z, 'wool_red'); put(x, 5, z, 'gold'); }
+box(-4, 5, 6, 6, -75, -95, 'roof'); box(-3, 4, 7, 7, -75, -95, 'roof'); box(-5, -5, 5, 5, -75, -95, 'roof'); box(6, 6, 5, 5, -75, -95, 'roof');
+clear(-2, 3, 1, 5, -75, -95);
+for (let z = -78; z >= -94; z -= 4) for (const x of [-2, 3]) put(x, 4, z, 'glow_gold');
+// 两边的小楼（白墙、红柱、深色屋檐）
+function pavilion(x0, z0, w, d) {
+  const x1 = x0 + w - 1, z1 = z0 - d + 1;
+  box(x0, x1, 1, 3, z0, z1, 'plaster'); clear(x0 + 1, x1 - 1, 1, 3, z0 - 1, z1 + 1);
+  for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) box(x, x, 1, 3, z, z, 'wool_red');
+  box(x0 - 1, x1 + 1, 4, 4, z0 + 1, z1 - 1, 'roof'); box(x0, x1, 5, 5, z0, z1, 'roof'); box(x0 + 1, x1 - 1, 6, 6, z0 - 1, z1 + 1, 'roof');
+  for (const [x, z] of [[x0 - 1, z0 + 1], [x1 + 1, z0 + 1], [x0 - 1, z1 - 1], [x1 + 1, z1 - 1]]) put(x, 5, z, 'gold');
+}
+pavilion(-10, -77, 5, 5); pavilion(7, -80, 5, 6); pavilion(-10, -87, 5, 6);
+// 水池和桥（池子在 z −96..−99，桥在 x 0..1）
+box(-10, 11, 0, 0, -96, -99, 'water'); box(-10, 11, -1, -1, -96, -99, 'stone_dark');
+box(-1, 2, 0, 0, -96, -99, 'dark_planks'); box(-1, -1, 1, 1, -96, -99, 'dark_planks'); box(2, 2, 1, 1, -96, -99, 'dark_planks');
+// 台阶：一级一格高，上到院子（y = 3）
+box(-10, 11, -1, 0, -100, -101, 'sandstone');
+[[1, -102], [2, -104], [3, -106]].forEach(([y, z]) => box(-3, 4, 0, y, z, z - 1, (x, yy) => (yy === y ? 'sandstone' : 'stone_dark')));
+box(-3, 4, 1, 1, -100, -101, 'sandstone');
+for (const [y, z] of [[2, -102], [3, -104], [4, -106]]) { put(-4, y, z, 'wool_red'); put(5, y, z, 'wool_red'); }
+// 院子（y = 3，站在 4）和后面的塔
+box(-12, 13, 0, 3, -108, -126, (x, y, z) => (y < 3 ? 'stone_dark' : (x + z) & 1 ? 'sandstone' : 'plaster'));
+for (const [x, z] of [[-11, -108], [12, -108], [-11, -126], [12, -126]]) { box(x, x, 4, 7, z, z, 'wool_red'); put(x, 8, z, 'glow_gold'); }
+for (let k = 0; k < 4; k++) { const r = 5 - k, y = 4 + k * 4, cz = -123; box(0.5 - r, 0.5 + r, y, y + 2, cz + r, cz - r, (x, yy, z) => (Math.abs(x - 0.5) === r || Math.abs(z - cz) === r ? (yy === y + 2 ? 'roof' : 'wool_red') : 'plaster')); box(-r, r + 1, y + 3, y + 3, cz + r + 1, cz - r - 1, 'roof'); }
+put(0, 20, -123, 'gold');
+export const ELDER = [-1.5, 1, -86.5];               // 长老（站着，不走动）
+export const CHIEF = [2.5, 1, -2.5];                 // 村长
+
+export const START = [0.5, 1, 4.5];
+const PASS = new Set(['water']);                      // 走得过去的
+export function solidAt(x, y, z, now = 0, openAt = Infinity) {
+  const t = CELLS.get(`${x},${y},${z}`);
+  if (!t || PASS.has(t)) return false;
+  if (t === 'iron' && GATE.some(g => g[0] === x && g[1] === y && g[2] === z) && now >= openAt) return false;
+  return true;
+}
+
+// 建模拟：所有人、任务脚本，跑完返回 G（scenes.js 和 tools/rpgtest.mjs 共用）
+export function build(Sim, duration, A) {
+  const G = { openAt: Infinity };
+  const world = { now: 0, solid: (x, y, z) => solidAt(x, y, z, world.now, G.openAt) };
+  const sim = new Sim(world, duration);
+  G.sim = sim;
+  G.me = sim.add({ name: 'me', pos: START, yaw: 0, pitch: 0 });
+  for (const m of MOBS) G[m.id] = sim.add({ name: m.id, pos: m.pos, yaw: Math.PI });
+  for (const a of ALLIES) G[a.id] = sim.add({ name: a.id, pos: a.pos, yaw: Math.PI });
+  plan(G, A);
+  sim.run();
+  return G;
+}
+
+// =================================================================== 战斗：怪、Boss、别的玩家
+// 每一场战斗：怪从 aggro 开始朝我冲过来；我 t0 开始迎上去；hits 是我砍中的时间（相对 t0），最后一下砍死；
+// 怪砍中我的时间 back（相对 t0）——我被击退一下、扣血
+export const MOBS = [
+  { id: 'z1', kind: 'zombie', pos: [-4.5, 1, -30.5], hp: 20 },
+  { id: 'z2', kind: 'zombie', pos: [5.5, 1, -35.5], hp: 20 },
+  { id: 'z3', kind: 'zombie', pos: [-1.5, 1, -41.5], hp: 20 },
+  { id: 's1', kind: 'skeleton', pos: [1.5, 1, -58.5], hp: 20 },
+  { id: 's2', kind: 'skeleton', pos: [-0.5, 1, -63.5], hp: 20 },
+  { id: 'boss', kind: 'boss', pos: [0.5, 4, -118.5], hp: 120 },
+];
+export const ALLIES = [
+  { id: 'a1', name: 'Kiwi', pos: [0.5, 1, -50.5] },
+  { id: 'a2', name: 'Moss', pos: [1.5, 1, -49.5] },
+];
+
+// A = { L(id) → {start,end}, w(id, 词) → 时间 }；agents = { me, z1, …, boss, a1, a2 }
+export function plan(G, A) {
+  const { me } = G, sec = id => A.L(id).start, end = id => A.L(id).end;
+  const walk = (t, pts, o = {}) => me.goto(t, pts, o.gait || 'walk', { look: { path: o.pitch ?? -0.12, w: 4, vmax: 2.2 }, ...o });
+  const hits = [];                                     // [t, 打人的, 挨打的, 伤害]
+  const fight = (mob, t0, dts, back = [], o = {}) => {
+    const m = G[mob];
+    m.chase(t0 - (o.lead ?? 1.4), me, { dist: o.dist ?? 1.6, strafe: 0.15, gait: o.mobGait || 'walk' });
+    me.look(t0 - 0.6, { at: m, w: 5, vmax: 2.6 });
+    me.chase(t0, m, { dist: o.myDist ?? 2.2, strafe: 0.35, gait: 'walk', hold: o.hold });
+    dts.forEach((dt, i) => { const t = t0 + dt; me.swing(t - 0.05, 'attack'); m.hurtBy(t, me, { power: o.power ?? 6.5, up: o.up ?? 5.5 }); hits.push([t, 'me', mob, o.dmg ? o.dmg[i] : 7]); });
+    back.forEach(dt => { const t = t0 + dt; m.swing(t - 0.05, 'attack'); me.hurtBy(t, m, { power: 3.2, up: 3.6 }); hits.push([t, mob, 'me', 2]); });
+    m.die(t0 + dts[dts.length - 1] + 0.02);
+    return t0 + dts[dts.length - 1];
+  };
+  // ---- 村子：村长跟我说话 → 接任务 → 往北走
+  me.look(0.2, { at: [CHIEF[0], 2.4, CHIEF[2]], w: 3, vmax: 1.6 });
+  walk(sec('R02') + 0.2, [[0.5, 1.5], [0.6, -6]], { pitch: -0.05 });
+  me.look(A.w('R02', '一样一样') - 0.3, { yaw: -0.9, pitch: 0.05, w: 2, vmax: 1.2 });
+  me.look(sec('R03') + 0.3, { yaw: 0.8, pitch: 0.02, w: 2, vmax: 1.2 });
+  walk(sec('R03') + 1.0, [[0.6, -14], [0.6, -21]]);
+  me.look(sec('R04') + 1.2, { yaw: 0, pitch: -0.05, w: 2, vmax: 1.2 });
+  // ---- 田野：三只僵尸（mcMMO 那一段）；第二只打完剑术升级
+  walk(A.w('R04', '能查到') , [[0.5, -26.5]], { hold: 'sword_iron' });
+  const f1 = fight('z1', sec('R05') + 0.6, [0, 0.62, 1.3], [0.9]);
+  const f2 = fight('z2', Math.max(f1 + 1.4, A.w('R06', '挖矿') - 0.2), [0, 0.6, 1.25], [0.45]);
+  G.levelUp = f2 + 0.15;
+  const f3 = fight('z3', Math.max(f2 + 1.6, sec('R07') + 0.6), [0, 0.55, 1.1]);
+  // ---- 城墙：冒险模式拆不动 → 命令方块开门
+  walk(f3 + 0.9, [[1.5, -40], [3.0, -45.4]], { pitch: -0.05 });
+  me.look(sec('R07') + 0.6, { yaw: Math.PI - 0.5, pitch: -0.05, w: 1.6, vmax: 1.2 });
+  me.look(sec('R07') + 4.0, { yaw: Math.PI + 0.6, pitch: 0.0, w: 1.4, vmax: 1.0 });
+  me.look(A.w('R08', '冒险模式') - 0.2, { at: [PUNCH[0] + 0.5, PUNCH[1] + 0.5, PUNCH[2] + 0.5], w: 5, vmax: 2.2 });
+  [0, 0.3, 0.6, 0.9].forEach(dt => me.swing(A.w('R08', '不能随便') + dt, 'attack'));
+  G.punchT = A.w('R08', '不能随便');
+  me.look(sec('R09') + 0.4, { at: [CMD[0] + 0.5, CMD[1] + 0.5, CMD[2] + 0.5], w: 4, vmax: 2.0 });
+  walk(A.w('R09', '官方'), [[0.5, -45.5]], { look: { at: [0.5, 2.2, -47], w: 4, vmax: 2 } });
+  G.openAt = A.w('R09', '给冒险') + 0.1;
+  // ---- 地牢：两只骷髅 → 开箱换钻石剑 → 别的玩家从身后跑过去
+  walk(sec('R10') + 0.6, [[0.5, -50], [0.5, -54.5]]);
+  const g1 = fight('s1', Math.max(sec('R10') + 3.6, sec('R11') - 0.2), [0, 0.55, 1.15], [0.3], { lead: 0.8 });
+  const g2 = fight('s2', g1 + 1.3, [0, 0.6, 1.2], [], { lead: 1.0 });
+  walk(g2 + 0.6, [[1.0, -63], [2.5, -64.7]]);
+  me.act(Math.max(g2 + 2.4, A.w('R11', '捡装备') - 0.3), 'openChest', { look: { at: [CHEST[0] + 0.5, 1.2, CHEST[2] + 0.5], w: 6 }, dur: 1.6 });
+  me.hold(Math.max(g2 + 2.4, A.w('R11', '捡装备') - 0.3) + 1.2, 'sword_diamond');
+  me.look(sec('R12') + 0.2, { yaw: Math.PI - 0.3, pitch: -0.05, w: 3, vmax: 2.2 });
+  G.a1.goto(sec('R12') - 1.5, [[0.5, -60], [-0.5, -66], [0.5, -73]], 'sprint', { look: { path: 0 } });
+  G.a2.goto(sec("R12") - 1.0, [[1.2, -60], [1.0, -66], [1.5, -73.5]], 'sprint', { look: { path: 0 } });
+  me.look(sec('R12') + 2.0, { yaw: 0, pitch: -0.05, w: 2.4, vmax: 1.6 });
+  walk(sec('R13') + 0.3, [[0.5, -70], [0.5, -76]]);
+  G.a1.goto(sec('R13'), [[-1.5, -84], [-6.5, -90]], 'walk', { look: { path: 0 } });
+  G.a2.goto(sec('R13') + 0.4, [[2.5, -84], [8, -88]], 'walk', { look: { path: 0 } });
+  // ---- 古城（盘灵古域那一段）：慢慢走，看柱子、屋顶、两边的小楼 → 长老 → 过桥 → 台阶
+  me.look(sec('R14') + 0.4, { yaw: 0, pitch: 0.18, w: 1.6, vmax: 1.0 });
+  walk(sec('R14') + 1.5, [[0.5, -80], [0.0, -84.5]], { pitch: 0.05 });
+  me.look(sec('R15') + 0.5, { yaw: -0.9, pitch: 0.12, w: 1.4, vmax: 0.9 });
+  me.look(A.w('R15', '一个策划'), { at: [ELDER[0], 2.4, ELDER[2]], w: 2.4, vmax: 1.4 });
+  me.look(sec('R16') + 0.6, { yaw: 0.7, pitch: 0.1, w: 1.4, vmax: 0.9 });
+  walk(sec('R16') + 2.4, [[0.5, -92], [0.5, -97.5]], { pitch: -0.05 });
+  me.look(sec('R17') + 0.4, { yaw: 0, pitch: 0.3, w: 1.4, vmax: 0.9 });
+  walk(sec('R18') + 0.2, [[0.5, -101], [0.5, -108.5]], { pitch: 0.05 });
+  me.look(sec('R19') + 0.3, { at: [0.5, 14, -123], w: 1.4, vmax: 0.9 });
+  // ---- Boss
+  G.boss.look(sec('R20') - 1.5, { at: me, w: 4 });
+  const fb = fight('boss', sec('R20') + 0.9, [0, 0.55, 1.1, 1.8, 2.35, 2.9, 3.6, 4.15], [0.85, 2.6], { lead: 0.9, dist: 2.6, myDist: 3.4, power: 2.4, up: 3, dmg: [14, 15, 13, 16, 15, 14, 17, 16], mobGait: 'walk' });
+  G.bossDie = fb;
+  me.look(fb + 1.4, { yaw: 0, pitch: 0.2, w: 1.6, vmax: 1.0 });
+  me.look(sec('R22') + 0.3, { at: [0.5, 16, -123], w: 1.2, vmax: 0.8 });
+  G.hits = hits;
+}
