@@ -34,11 +34,13 @@
 
 - [x] **第二轮（用户：更长、更震撼）**：脚本加开场过场 + N00–N07（Bukkit、命令方块升级、bossbar、自定义模型、盘灵古域设定、Drehmal），facts 14–21；画面加开场过场（飞过全图 + “主线任务 · 古城的异变”）、玉剑（自定义模型）、Boss 两阶段（入夜、闪电、召唤三只小怪、紫色光）、挨打镜头歪（原版 hurtCameraEffect）、结尾过场（灯从院子往外一盏盏亮、天亮）；估计 4:00 左右
 
+- [x] 配音（6 个云端会话，每句 4 遍挑最好）→ 真时间轴 4:04（243.9 秒）；回听全部和原文一致（晨风→尘风、古域→古玉之类是同音；英文名识别不出是识别的问题）
+- [x] 按真时间轴复查：`rpgtest` 每段都按时、Boss 在“古城的灯”那句前 1.1 秒倒下；最快转身 154°/秒；修了卡片重叠；字体裁剪、音效点（72 个）、混音、封面（俯瞰整张地图）
+
 ## 下一步
 
-配音：第一批 4 个会话（R01–R22，旧编号不变）+ 第二批 2 个会话（session_012Uj5ydxg7822LHTmdi3ew9 N00–N03、session_012Uj5ydFJCSBSG7GdVJ6Rjk N04–N07）。
-六批都推上来以后：`git pull` → `python3 tools/tts.py ep06-rpg` 出真时间轴 → `node tools/rpgtest.mjs ep06-rpg`（看 LATE / 掉下去）→ 抽帧复查（过场、Boss、结尾）→
-字体裁剪、`render.mjs cues`、`audio.py` 混音、封面 → 分段渲染（多个会话）→ **1080p 先提交** → 预览 → 关定时任务 `trig_01UHVnUX1QFDaHS4zA8Cajmr`。
+分段渲染（60 帧，13 段 × 20 秒，5 个云端会话：PARTS=0-2、3-5、6-8、9-10、11-12，各自推送）→ 本机 `git pull` 后 `FPS=60 tools/render_parts.sh ep06-rpg` 拼接 →
+（超过 90 MB 就两遍编码，码率 ≈ 85×8÷244 ≈ 2.7 Mbps）→ **1080p 先提交**、撤掉分段 → 720p60 预览发用户 → 关定时任务 `trig_01UHVnUX1QFDaHS4zA8Cajmr` → `publish.md`、README。
 
 ## 环境（新会话要先装好）
 

@@ -330,7 +330,8 @@ function gameOverlay(g, t, s, st) {
   ].forEach(([t0, a, b, icon, o]) => toast(g, t, t0, a, b, icon, o));
   // 卡片
   card(g, t, L('R04').start + 0.2, L('R04').end + 0.4, '第一张 RPG 地图 / 第一个 RPG 服务器', '查不到公认的答案');
-  card(g, t, L('R05').start + 0.3, L('R06').end, 'MCMMO · NOSSR50 · 2011', '技能越用越高；灵感来自《上古卷轴：晨风》（作者自述）');
+  card(g, t, L('R05').start + 0.3, L('N01').start, 'MCMMO · NOSSR50 · 2011', '技能越用越高');
+  card(g, t, L('R06').start + 0.2, L('R06').end + 0.3, 'MCMMO · 作者自述', '灵感来自《上古卷轴：晨风》');
   card(g, t, L('N01').start + 0.3, L('N01').end + 0.4, 'BUKKIT · 2010 年底开始开发', '服务器从此可以装上各种插件');
   card(g, t, L('R07').start + 0.3, L('R07').end + 0.4, 'HEROES 插件', '为一个角色扮演服务器而写：选职业、学技能');
   card(g, t, L('R08').start + 0.3, L('R09').start, 'JAVA 版 1.3.1 · 2012.08.01', '冒险模式：给玩家自制地图用');
@@ -340,7 +341,7 @@ function gameOverlay(g, t, s, st) {
   card(g, t, L('R13').start + 0.3, L('R13').end + 0.4, '吉尼斯世界纪录 · 2017', '我的世界里最大的 MMORPG（Wynncraft，2013 年开服）');
   card(g, t, L('N04').start + 0.3, L('N04').end + 0.4, '自定义模型', '1.9 按耐久度换模型 · 1.14（2019）CustomModelData');
   card(g, t, L('R15').start + 0.3, L('R16').start, '盘灵古域 · 2012.09 开工', '水狼阳介（策划）· MayorTW（建造）· 红石口袋（命令）');
-  card(g, t, L('R16').start + 0.3, L('R17').start, '盘灵古域 · 2015.04 发布', '原版 1.8 + 专属材质包 · 东方玄幻');
+  card(g, t, L('R16').start + 0.3, L('N05').start, '盘灵古域 · 2015.04 发布', '原版 1.8 + 专属材质包 · 东方玄幻');
   card(g, t, L('N05').start + 0.3, L('N05').end + 0.4, '盘灵古域 · 按攻略和百科的介绍', '人、仙、妖等种族 · 战士、弓箭手、炼丹师');
   card(g, t, L('R17').start + 0.3, L('R17').end + 0.4, '盘灵古域 · 按介绍', '两万多个命令方块 · 七百多个 NPC · 十万字剧情');
   card(g, t, L('R18').start + 0.3, L('R18').end + 0.4, '梦回盘灵 · 2021', '扩展包：在新版本里接着玩');
@@ -378,19 +379,18 @@ window.__T = () => { const G = game(); return { openAt: G.openAt, levelUp: G.lev
 
 // =================================================================== 封面（16:9 和 4:3）：古城的院子，一个拿剑的人背对镜头，前面是 Boss 和塔
 function coverStage() {
-  const G = game(), st = gameFrame(L('R20').start + 1.6), S = rpgWorld();
+  // 封面：开场过场那个角度——从塔后面高处看整张地图（早晨的光从镜头这边打过去）
+  const st = gameFrame(0.8), S = rpgWorld();
   st.setPreset('cine_morning');
   if (S.hand) S.hand.group.visible = false;
-  if (!S.coverMe) { S.coverMe = makePlayer({ skin: { shirt: '#3a7bd5', seed: 2 } }); S.coverMe.hold(itemMesh('sword', 'sword_diamond', 0.5)); st.add(S.coverMe); }
-  S.coverMe.group.visible = true; at(S.coverMe, 0.5, 4, -111.5, Math.PI); S.coverMe.pose({ look: [0, 0.1], swing: 0.25 });
-  st.focus.set(0, 4, -116); st.placeSun();
+  st.focus.set(0.5, 4, -90); st.placeSun();
   return st;
 }
 const coverLook = (st, pos, target, fov) => { const o = window.__coverCam; st.camera.rotation.order = 'XYZ'; return o && o.pos ? st.look(o.pos, o.target, o.fov) : st.look(pos, target, fov); };
 const coverBase = { bars: () => 0, satGuard: false, glow: 0.18, tone: false, look: () => 'saturate(1.12) brightness(1.03)' };
 SCENES.__cover = {
   ...coverBase,
-  frame() { const st = coverStage(); coverLook(st, [-3.5, 7, -104], [3, 8, -120], 50); return st; },
+  frame() { const st = coverStage(); coverLook(st, [-6, 36, -160], [17, 2, -110], 46); return st; },
   overlay(g) {
     const gr = g.createLinearGradient(0, 0, W * 0.7, 0);
     gr.addColorStop(0, 'rgba(6,12,24,0.78)'); gr.addColorStop(0.6, 'rgba(6,12,24,0.38)'); gr.addColorStop(1, 'rgba(6,12,24,0)');
@@ -402,7 +402,7 @@ SCENES.__cover = {
 };
 SCENES.__cover43 = {
   ...coverBase,
-  frame() { const st = coverStage(); coverLook(st, [-2.5, 8, -103], [1, 10, -120], 54); return st; },
+  frame() { const st = coverStage(); coverLook(st, [20, 40, -158], [2, 9, -104], 48); return st; },
   overlay(g) {
     const gr = g.createLinearGradient(0, 0, 0, H * 0.6);
     gr.addColorStop(0, 'rgba(6,12,24,0.82)'); gr.addColorStop(0.65, 'rgba(6,12,24,0.4)'); gr.addColorStop(1, 'rgba(6,12,24,0)');
