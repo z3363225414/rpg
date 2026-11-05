@@ -1,0 +1,47 @@
+# EP06 RPG · 制作进度（断点续做用）
+
+> 额度用完或中途停下时，下次打开会话（或定时任务唤醒时）先读这里，从“下一步”接着做。命令都在仓库根目录运行。
+> 每完成一步：更新本文件 → 提交 → `git push origin main`。
+
+## 目标
+
+《我的世界小游戏起源》第六期：我的世界里的 RPG 是从哪来的、怎么发展的（最早的 RPG / 冒险地图、最早的 RPG 服务器、发展史；重点讲高质量 RPG 地图，例如盘灵古域）。
+**不给服务器打广告**：只讲史实，不报 IP、不排名。形式和第四、五期一样：边玩一张 RPG 地图边讲历史（第一人称实况）。
+画面是 Three.js 现搭的方块世界，旁白、配乐、音效都由代码生成。流畅度第一：动作全部由 `src/motion.js` 逐 tick 模拟。
+
+## 代码从哪来
+
+- `tools/`、`ep06-rpg/src/`（含 `motion.js` 动作系统、`course.js`）、`vendor/`、`assets/fonts/`、`assets/voice/` 从 EP05（`z3363225414/paoku`，定稿提交 0014c5b）复制。
+- `src/scenes.js`、`src/course.js` 现在还是跑酷的，**要整个换成 RPG**（跑酷的版本留在 paoku 里作参考）。
+- 字体是按 EP05 的字裁剪的，定稿后要重新裁剪（`tools/subset_font.py`；源字体在 `/home/user/fontsrc`）。
+
+## 计划
+
+1. 史料检索 → `facts.md`（出处 + 置信度 + 能说 / 不能说；“第一个”要特别小心）
+2. 分镜旁白 → `script.json`（估计 2:30 左右）
+3. 一张 RPG 地图的第一人称实况：村子里接任务（NPC 对话框）→ 出村打怪（剑、击退、经验、升级）→ 地牢 → Boss → 奖励；动作系统补上需要的（攻击连击、怪物 AI、对话）
+4. 整期 `scenes.js`，按估计时间轴抽帧检查
+5. 配音（多个云端会话并行）→ 真时间轴 → 字体裁剪、音效、混音 → 按真时间轴复查
+6. 分段渲染（多个云端会话）→ 拼接 → **1080p 先提交仓库** → 720p60 预览发用户 → 关掉定时任务
+7. 封面、字幕、`publish.md`、README
+
+## 进度
+
+- [x] 接入 `rpg`，复制 EP05 的工具链和代码，写 `CLAUDE.md`、本文件、`FEEDBACK.md`
+
+## 下一步
+
+史料检索（计划第 1 步）。
+
+## 环境（新会话要先装好）
+
+```bash
+pip install "sherpa-onnx>=1.12" numpy soundfile scipy fonttools brotli praat-parselmouth
+pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio && pip install qwen-tts
+python3 tools/hf_download.py Qwen/Qwen3-TTS-12Hz-1.7B-Base      # 需要环境放行 huggingface.co；断了重跑会续传
+mkdir -p models && cd models    # 不进仓库（.gitignore）
+R=https://github.com/k2-fsa/sherpa-onnx/releases/download
+curl -LO $R/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2 && tar xjf sherpa-onnx-sense-voice-*.tar.bz2 && rm sherpa-onnx-sense-voice-*.tar.bz2
+```
+
+渲染需要 playwright 和 Chromium（云端容器里已经预装）。
