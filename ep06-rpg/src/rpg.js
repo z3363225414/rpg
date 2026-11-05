@@ -126,11 +126,13 @@ export function build(Sim, duration, A) {
 // 每一场战斗：怪从 aggro 开始朝我冲过来；我 t0 开始迎上去；hits 是我砍中的时间（相对 t0），最后一下砍死；
 // 怪砍中我的时间 back（相对 t0）——我被击退一下、扣血
 export const MOBS = [
+  { id: 'v1', kind: 'zombie', pos: [-3.5, 1, -6.5], hp: 20 },          // 第五轮：开局就闯进村子的两只
+  { id: 'v2', kind: 'zombie', pos: [6.5, 1, -4.5], hp: 20 },
   { id: 'z1', kind: 'zombie', pos: [-4.5, 1, -30.5], hp: 20 },
   { id: 'z2', kind: 'zombie', pos: [5.5, 1, -35.5], hp: 20 },
   { id: 'z3', kind: 'zombie', pos: [-1.5, 1, -41.5], hp: 20 },
-  { id: 's1', kind: 'skeleton', pos: [1.5, 1, -58.5], hp: 20 },
-  { id: 's2', kind: 'skeleton', pos: [-0.5, 1, -63.5], hp: 20 },
+  { id: 's1', kind: 'skeleton', pos: [1.5, 1, -62.5], hp: 20 },
+  { id: 's2', kind: 'skeleton', pos: [-0.5, 1, -66.5], hp: 20 },
   { id: 'boss', kind: 'boss', pos: [0.5, 4, -116.5], hp: 120 },
   { id: 'm1', kind: 'minion', pos: [-3.5, 4, -115.5], hp: 12 },
   { id: 'm2', kind: 'minion', pos: [4.5, 4, -115.5], hp: 12 },
@@ -156,19 +158,31 @@ export function plan(G, A) {
     m.die(t0 + dts[dts.length - 1] + 0.02);
     return t0 + dts[dts.length - 1];
   };
-  // ---- 村子：村长跟我说话 → 接任务 → 往北走
-  me.look(0.2, { at: [CHIEF[0], 2.4, CHIEF[2]], w: 3, vmax: 1.6 });
-  walk(sec('R02') + 0.2, [[0.5, 1.5], [0.6, -6]], { pitch: -0.05 });
+  // ---- 第五轮：天刚亮，村子正被僵尸袭击：开局就开打（村长喊救命）→ 打完村长交任务 → 往北走
+  G.v1.goto(0, [[-2.5, -5.5], [-3.6, -7.2], [-2.8, -6.0]], 'walk', { look: { path: 0 } });
+  G.v2.goto(0, [[5.6, -3.6], [6.8, -5.4]], 'walk', { look: { path: 0 } });
+  me.look(0.2, { at: [-2.5, 1.6, -4.5], w: 3, vmax: 1.6 });
+  const fv1 = fight('v1', sec('R01') + 1.0, [0, 0.55, 1.15], [0.85], { lead: 3.2 });
+  const fv2 = fight('v2', fv1 + 1.1, [0, 0.6, 1.2], [], { lead: 2.4 });
+  G.village = [fv1, fv2];
+  me.look(fv2 + 0.6, { at: [CHIEF[0], 2.4, CHIEF[2]], w: 3, vmax: 1.6 });
+  walk(sec('R02') + 1.6, [[0.5, 0.5], [0.6, -6]], { pitch: -0.05 });
   me.look(A.w('R02', '一样一样') - 0.3, { yaw: -0.9, pitch: 0.05, w: 2, vmax: 1.2 });
   me.look(sec('R03') + 0.3, { yaw: 0.8, pitch: 0.02, w: 2, vmax: 1.2 });
   walk(sec('R03') + 1.0, [[0.6, -14], [0.6, -21]]);
   me.look(sec('R04') + 1.2, { yaw: 0, pitch: -0.05, w: 2, vmax: 1.2 });
   // ---- 田野：三只僵尸（mcMMO 那一段）；第二只打完剑术升级
   walk(A.w('R04', '能查到') , [[0.5, -26.5]], { hold: 'sword_iron' });
-  const f1 = fight('z1', sec('R05') + 0.6, [0, 0.62, 1.3], [0.9]);
-  const f2 = fight('z2', Math.max(f1 + 1.4, A.w('R06', '挖矿') - 0.2), [0, 0.6, 1.25], [0.45]);
+  // 田野里的僵尸是从土里爬出来的（G.rise：开始往上爬的时间，爬 1.3 秒；爬完才开始追）
+  G.rise = {};
+  const t1 = sec('R05') + 0.6; G.rise.z1 = t1 - 3.0;
+  const f1 = fight('z1', t1, [0, 0.62, 1.3], [0.9]);
+  const t2 = Math.max(f1 + 1.4, A.w('R06', '挖矿') - 0.2); G.rise.z2 = Math.min(t2 - 2.9, f1 - 0.4);
+  const f2 = fight('z2', t2, [0, 0.6, 1.25], [0.45]);
   G.levelUp = f2 + 0.15;
-  const f3 = fight('z3', Math.max(f2 + 1.6, sec('R07') + 0.6), [0, 0.55, 1.1]);
+  const t3 = Math.max(f2 + 1.6, sec('R07') + 0.6); G.rise.z3 = t3 - 2.9;
+  const f3 = fight('z3', t3, [0, 0.55, 1.1], [], { power: 9, up: 7 });
+  G.whirl = f3;                                         // 最后一下是“旋风斩”
   // ---- 城墙：冒险模式拆不动 → 命令方块开门
   walk(f3 + 0.9, [[1.5, -40], [3.0, -45.4]], { pitch: -0.05 });
   me.look(sec('R07') + 0.6, { yaw: Math.PI - 0.5, pitch: -0.05, w: 1.6, vmax: 1.2 });
@@ -181,8 +195,18 @@ export function plan(G, A) {
   G.openAt = A.w('R09', '给冒险') + 0.1;
   // ---- 地牢：两只骷髅 → 开箱换钻石剑 → 别的玩家从身后跑过去
   walk(sec('R10') + 0.6, [[0.5, -50], [0.5, -54.5]]);
-  const g1 = fight('s1', Math.max(sec('R10') + 3.6, sec('R11') - 0.2), [0, 0.55, 1.15], [0.3], { lead: 0.8 });
-  const g2 = fight('s2', g1 + 1.3, [0, 0.6, 1.2], [], { lead: 1.0 });
+  // 骷髅：先在走廊深处来回走、张望；看见我以后拉弓放箭（第一箭射偏钉在地上，第二箭射中我），然后我冲上去
+  G.s1.goto(sec('R10'), [[2.2, -61.5], [1.2, -63.0], [1.6, -62.4]], 'walk', { look: { path: 0 } });
+  G.s2.goto(sec('R10') + 1.5, [[-1.0, -65.5], [0.0, -67.0], [-0.5, -66.4]], 'walk', { look: { path: 0 } });
+  G.s1.look(sec('R11') - 6.0, { at: me, w: 4 }); G.s2.look(sec('R11') - 5.2, { at: me, w: 4 });
+  const tg = Math.max(sec('R10') + 3.6, sec('R11') - 0.2);
+  G.shots = [{ t: tg - 3.6, from: 's1', hit: false, to: [-0.2, 1.02, -55.6] }, { t: tg - 2.0, from: 's2', hit: true }];
+  for (const sh of G.shots) if (sh.hit) { const ta = sh.t + 0.32; me.hurtBy(ta, G[sh.from], { power: 2.6, up: 3.2 }); hits.push([ta, sh.from, 'me', 2]); sh.tHit = ta; }
+  me.look(tg - 3.2, { at: G.s1, w: 4, vmax: 2.4 });
+  walk(tg - 1.4, [[0.5, -57.6]], { look: { at: G.s1, w: 5, vmax: 2.4 } });
+  const g1 = fight('s1', tg, [0, 0.55, 1.15], [0.3], { lead: 0.8 });
+  const g2 = fight('s2', g1 + 1.3, [0, 0.6, 1.2], [], { lead: 1.0, power: 8, up: 6 });
+  G.thunder = g2;                                       // 最后一下是“雷霆一击”
   walk(g2 + 0.6, [[1.0, -63], [2.5, -64.7]]);
   me.act(Math.max(g2 + 2.4, A.w('R11', '捡装备') - 0.3), 'openChest', { look: { at: [CHEST[0] + 0.5, 1.2, CHEST[2] + 0.5], w: 6 }, dur: 1.6 });
   me.hold(Math.max(g2 + 2.4, A.w('R11', '捡装备') - 0.3) + 1.2, 'sword_diamond');
@@ -191,7 +215,7 @@ export function plan(G, A) {
   G.a2.goto(sec("R12") - 1.0, [[1.2, -60], [1.0, -66], [1.5, -73.5]], 'sprint', { look: { path: 0 } });
   me.look(sec('R12') + 2.0, { yaw: 0, pitch: -0.05, w: 2.4, vmax: 1.6 });
   walk(sec('R13') + 0.3, [[0.5, -70], [0.5, -76]]);
-  G.a1.goto(sec('R13'), [[-1.5, -84], [-6.5, -90]], 'walk', { look: { path: 0 } });
+  G.a1.goto(sec('R13'), [[-1.5, -84], [-1.6, -86.2], [-4.5, -86.4], [-4.5, -90]], 'walk', { look: { path: 0 } });
   G.a2.goto(sec('R13') + 0.4, [[2.5, -84], [8, -88]], 'walk', { look: { path: 0 } });
   // ---- 古城（盘灵古域那一段）：慢慢走，看柱子、屋顶、两边的小楼 → 长老 → 过桥 → 台阶
   me.look(sec('R14') + 0.4, { yaw: 0, pitch: 0.18, w: 1.6, vmax: 1.0 });
@@ -207,6 +231,7 @@ export function plan(G, A) {
   me.hold(A.w('N04', '专门') - 0.2, 'sword_jade');
   // ---- Boss：第一阶段（打掉一半血）→ 入夜、打雷、召唤三只小怪 → 第二阶段打死
   const tB = sec('R20') + 0.9, p2 = end('N03') + 0.4;
+  G.bossDrop = sec('R20') - 1.25;                      // 第五轮：Boss 从塔顶跳下来（落地在 R20 前 0.65 秒）
   G.boss.look(sec('R20') - 1.5, { at: me, w: 4 });
   G.boss.chase(tB - 0.9, me, { dist: 3.1, strafe: 0.12, gait: 'walk', until: p2 - 0.1 });
   me.look(tB - 0.6, { at: G.boss, w: 5, vmax: 2.6 });
@@ -223,5 +248,14 @@ export function plan(G, A) {
   const fb = fight('boss', k3 + 0.7, [0, 0.55, 1.1, 1.7], [0.4], { lead: 0.9, dist: 3.1, myDist: 2.9, power: 2.4, up: 3, dmg: [15, 16, 14, 17] });
   G.bossDie = fb;
   me.look(fb + 1.0, { yaw: 0, pitch: 0.2, w: 1.6, vmax: 1.0 });
+  // 结尾：两个队友跑上院子（第三人称镜头里和村长、长老一起欢呼）
+  G.a1.teleport(fb + 0.6, [-2.5, 4, -110.5], Math.PI); G.a2.teleport(fb + 0.6, [3.5, 4, -110.5], Math.PI);
+  G.a1.goto(fb + 0.8, [[-2.6, -114.0], [-3.0, -116.6]], 'walk', { look: { at: me } }); G.a2.goto(fb + 0.9, [[2.4, -114.2], [2.0, -117.0]], 'walk', { look: { at: me } });
   G.hits = hits;
 }
+
+// 第五轮：夜里的序章（过场动画）的时间点和位置：封印碎掉 → Boss 在塔顶现身、怒吼 → 田野里的僵尸从土里爬出来 → 天亮
+export const PRO = { shatter: 3.2, mat: 5.3, roar: 6.7, fieldCut: 8.4, rise: [8.6, 8.95, 9.3], end: 11.2, bolts: [3.25, 6.8, 7.7, 10.0] };
+export const SEAL = [0.5, 4, -118.5];                // 院子地上的封印
+export const ROOF = [0.5, 21, -125.5];               // 塔顶（Boss 现身的地方）
+export const PRO_ZOMBIES = [[-1.6, 1, -29.4], [1.9, 1, -31.2], [4.6, 1, -28.6]];

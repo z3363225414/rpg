@@ -42,6 +42,6 @@ export function makeMob(kind) {
     P.hold(itemMesh('sword', 'sword_dark', 1.25));
     P.group.scale.setScalar(1.9);
   }
-  P.base = '#ffffff';
+  P.base = '#ffffff'; P.s0 = P.group.scale.x;
   return P;
 }

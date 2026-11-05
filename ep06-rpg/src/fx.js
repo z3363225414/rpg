@@ -104,3 +104,33 @@ export function arcAt(m, t, t0, dur = 0.22, flip = false, scale = 1) { const u =
 // 月牙形的剑气 / 能量球（面向相机的板）
 export function makeCrescent(color) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX().crescent, color, ...add })); m.visible = false; m.renderOrder = 6; return m; }
 export function makeOrb(color, size = 1) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX().dot, color, ...add })); m.scale.setScalar(size); m.visible = false; m.renderOrder = 6; return m; }
+
+// ---------------------------------------------------------------- 第五轮
+// 闪电：从 a 到 b 的一段折线（细长的发光方块），seed 决定形状
+export function makeBolt(a, b, seed = 1, color = '#e8f0ff', w = 0.16) {
+  const g = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ color, toneMapped: false, fog: false, transparent: true });
+  const r0 = rng(seed), n = Math.max(4, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 2.5));
+  let p = a;
+  for (let i = 1; i <= n; i++) {
+    const u = i / n, j = i === n ? 0 : 1.2;
+    const q = [a[0] + (b[0] - a[0]) * u + (r0() - 0.5) * j * 2, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u + (r0() - 0.5) * j * 2];
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, len, w), mat); m.position.set((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2); m.lookAt(...q); m.rotateX(Math.PI / 2); g.add(m);
+    p = q;
+  }
+  g.visible = false; g.renderOrder = 6; g.userData.mat = mat; return g;
+}
+// 一支箭（杆、箭头、尾羽），+z 朝前
+export function makeArrow() {
+  const g = new THREE.Group(), PX = 1 / 16;
+  const add2 = (w, h, d, z, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w * PX, h * PX, d * PX), new THREE.MeshLambertMaterial({ color: c })); m.position.z = z * PX; g.add(m); };
+  add2(1, 1, 12, 0, '#6b4a2a'); add2(2, 2, 2, 7, '#9a9a9a'); add2(3, 0.4, 3, -5.5, '#eeeeee'); add2(0.4, 3, 3, -5.5, '#eeeeee');
+  g.visible = false; return g;
+}
+// 烟花：先从 a 升到 b（拖着火星），再在 b 炸开成一个球、慢慢往下落
+export const firework = (a, b, rise = 1.0, rad = 9, size = 0.32) => (i, u, r, o, dt) => {
+  if (dt < rise) { if (i > 14) return null; const k = E.outCubic(dt / rise), lag = i * 0.03, k2 = E.outCubic(clamp((dt - lag) / rise)); for (let j = 0; j < 3; j++) o[j] = a[j] + (b[j] - a[j]) * k2; o[0] += (r[0] - 0.5) * 0.2; o[2] += (r[1] - 0.5) * 0.2; return [0.22 * (1 - i / 15), k > 0.98 ? 0.6 : 1]; }
+  const d = dt - rise, th = r[0] * 6.283, ph = Math.acos(2 * r[1] - 1), sp = rad * (0.85 + r[2] * 0.3), e = 1 - Math.exp(-d * 2.6);
+  o[0] = b[0] + Math.sin(ph) * Math.cos(th) * sp * e; o[1] = b[1] + Math.cos(ph) * sp * e - 1.2 * d * d; o[2] = b[2] + Math.sin(ph) * Math.sin(th) * sp * e;
+  const life = 2.2 + r[3] * 0.6, f = clamp(1 - d / life); return f > 0 ? [size * (0.6 + 0.4 * f), f * (0.75 + 0.25 * Math.sin(d * 30 + r[3] * 9))] : null;
+};

@@ -7,6 +7,7 @@ import { W, H, TL, L, wordTime, clamp, lerp, E, prog, env, rng } from './util.js
 import { Stage, mixPreset, Voxels, buildVoxelMesh, mistLayer, island, tree, decoMesh, scatterDeco } from './world.js';
 import { makeMob } from './mobs.js';
 import { setupFX } from './rpgfx.js';
+import * as F from './fx.js';
 import { buildTerrain } from './terrain.js';
 import { makePlayer, makeVillager, makeChest, Bursts, Motes } from './entities.js';
 import { blockMesh, itemMesh } from './voxel.js';
@@ -38,7 +39,12 @@ function rpgWorld() {
     // 地平线：生成范围以外铺一大片地，雾把边藏起来
     const farGround = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshLambertMaterial({ color: '#4f7a3a' }));
     farGround.rotation.x = -Math.PI / 2; farGround.position.set(0, -1.6, -60); farGround.receiveShadow = true; st.add(farGround);
-    const gate = R.GATE.map(([x, y, z]) => { const m = blockMesh('iron', 1); m.position.set(x + 0.5, y + 0.5, z + 0.5); st.add(m); return m; });
+    // 第五轮：城门不再是铁块，是一道紫色的结界（踩压力板以后命令方块把它打碎）
+    const gate = new THREE.Group();
+    { const bm = new THREE.Mesh(new THREE.BoxGeometry(2, 3, 0.25), new THREE.MeshBasicMaterial({ color: '#9a48ff', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+      bm.position.set(1, 2.5, -46.5); gate.add(bm); gate.userData.box = bm;
+      const rn = F.makeRune('#e0b0ff'); rn.rotation.set(0, 0, 0); rn.position.set(1, 2.5, -46.3); rn.scale.setScalar(2.7); rn.visible = true; gate.add(rn); gate.userData.rune = rn;
+      const pl = new THREE.PointLight('#b060ff', 3, 7, 1.6); pl.position.set(1, 2.5, -45.6); gate.add(pl); st.add(gate); }
     const chest = makeChest(); at(chest, R.CHEST[0] + 0.5, 1, R.CHEST[2] + 0.5, Math.PI); st.add(chest);
     // NPC：村长（棕色袍子）、古城的长老（深蓝袍子）
     const chief = makeVillager({ robe: '#7a5236', robeD: '#5e3d26' }); at(chief, R.CHIEF[0], R.CHIEF[1], R.CHIEF[2], 0); st.add(chief);
@@ -85,6 +91,8 @@ function makeHand() {
   grip.add(arm); arm.position.set(0, -6 * PX, 0);
   const hand = new THREE.Group(); hand.position.set(0, -11 * PX, -1 * PX); grip.add(hand);
   const items = { sword_iron: itemMesh('sword', 'sword_iron', 0.62), sword_diamond: itemMesh('sword', 'sword_diamond', 0.62), sword_jade: itemMesh('sword', 'sword_jade', 0.66) };
+  // 第五轮：玉剑一直带着一层淡淡的绿光
+  const jg = F.makeOrb('#7fffb0', 0.32); { const bb = new THREE.Box3().setFromObject(items.sword_jade), c = new THREE.Vector3(); bb.getCenter(c); jg.position.copy(c); jg.visible = true; items.sword_jade.add(jg); }
   let cur = null;
   return {
     group: root,
@@ -107,50 +115,108 @@ function makeHand() {
 }
 
 // =================================================================== 怪、Boss、别的玩家
+// 第五轮：动作层（模拟给出位置和朝向，这里按怪的种类加上“活”的动作：僵尸摇晃、扑咬，骷髅拉弓瞄准，小妖蹦跳，
+//   挨打往后一仰，死了倒下再化成光；Boss 呼吸、举剑蓄力再砸、怒吼）
 function poseAgent(P, a, t, o = {}) {
-  const s = sample(a, Math.min(t, a.deadAt + 0.02)), l = limbs(s), sw = swingAt(a, t);
-  at(P, s.x, s.y, s.z, Math.PI - s.body);
+  const kind = o.kind, dead = a.deadAt, s = sample(a, Math.min(t, dead + 0.02)), l = limbs(s), sw = swingAt(a, t);
+  const sp = Math.hypot(s.vx, s.vz), mv = clamp(sp / 3), seed = o.seed || 0;
+  let y = s.y, lean = 0, roll = 0;
+  if (o.rise !== undefined) { const k = clamp((t - o.rise) / 1.3); y -= (1 - E.outCubic(k)) * 1.9; lean += (1 - k) * 0.5; roll += Math.sin(t * 14) * 0.08 * (1 - k); }
+  at(P, s.x, y, s.z, Math.PI - s.body);
   P.legR.rotation.set(l.legR, 0, 0); P.legL.rotation.set(l.legL, 0, 0);
   P.armR.rotation.set(l.armR, 0, 0.05); P.armL.rotation.set(l.armL, 0, -0.05);
-  if (o.zombieArms) { P.armR.rotation.x = -1.45 + l.armR * 0.2; P.armL.rotation.x = -1.45 + l.armL * 0.2; }
-  if (sw !== null) { const k = Math.sin(Math.sqrt(sw) * Math.PI); P.armR.rotation.x = -1.6 * k - 0.2; P.armR.rotation.y = -0.4 * k; }
+  P.armR.rotation.y = 0; P.armL.rotation.y = 0;
   let d = s.yaw - s.body; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-  P.head.rotation.set(-s.pitch, -d, 0);
-  P.body.position.y = 0; P.body.rotation.set(0, 0, 0);
-  const hurt = a.kicks.some(k => t >= k.t && t < k.t + 0.5) || t >= a.deadAt;
+  let hx = -s.pitch, hy = -d, hz = 0;
+  const idle = clamp(1 - mv * 2) * (o.aggro === undefined || t < o.aggro ? 1 : 0.3);
+  hy += idle * 0.55 * Math.sin(t * 0.7 + seed * 1.7) * Math.sin(t * 0.23 + seed);       // 没进入战斗前：东张西望
+  if (kind === 'zombie' || kind === 'minion') {
+    const fl = kind === 'minion' ? 1.6 : 1;
+    P.armR.rotation.x = -1.45 + l.armR * 0.2 + 0.12 * Math.sin(t * 2.3 * fl + seed); P.armL.rotation.x = -1.45 + l.armL * 0.2 + 0.12 * Math.sin(t * 2.1 * fl + seed + 1);
+    roll += Math.sin(s.walked * 1.3 + seed) * 0.09 * (0.4 + mv) + 0.03 * Math.sin(t * 1.4 + seed);
+    hz = 0.18 * Math.sin(t * 0.9 + seed); lean += 0.12;
+    if (sw !== null) { const k = Math.sin(Math.sqrt(sw) * Math.PI); lean += 0.4 * k; P.armR.rotation.x = -1.45 - 0.7 * k; P.armL.rotation.x = -1.45 - 0.7 * k; }   // 往前一扑
+    if (kind === 'minion') y += Math.abs(Math.sin(t * 9 + seed)) * 0.28 * mv;                 // 小妖：一蹦一蹦
+  }
+  if (kind === 'skeleton') {
+    roll += 0.04 * Math.sin(t * 1.7 + seed);
+    for (const sh of o.shots || []) {
+      const u = (t - (sh.t - 1.2)) / 1.75; if (u < 0 || u > 1) continue;
+      const aim = E.outCubic(clamp(u / 0.18)) * (1 - clamp((u - 0.88) / 0.12)), draw = clamp((u - 0.18) / 0.5), rel = t >= sh.t;
+      P.armR.rotation.x = lerp(P.armR.rotation.x, -Math.PI / 2 - s.pitch, aim); P.armR.rotation.y = lerp(0, 0.1, aim);
+      P.armL.rotation.x = lerp(P.armL.rotation.x, -Math.PI / 2 - s.pitch, aim); P.armL.rotation.y = lerp(0, rel ? 0.2 : 0.2 + 0.7 * draw, aim);
+      lean += (rel ? -0.1 * (1 - clamp((t - sh.t) / 0.3)) : 0);
+    }
+  }
+  if (kind === 'boss') {
+    P.body.scale.set(1, 1 + 0.018 * Math.sin(t * 2.2), 1);                          // 呼吸
+    roll += 0.05 * Math.sin(t * 1.1) + Math.sin(s.walked * 0.9) * 0.06 * mv;          // 走起来很沉，左右晃
+    lean += 0.05;
+    for (const th of o.slams || []) {
+      const w0 = th - 0.7;
+      if (t >= w0 && t < th - 0.08) { const k = E.outCubic((t - w0) / 0.62); P.armR.rotation.x = -3.0 * k; P.armL.rotation.x = -2.7 * k; lean -= 0.22 * k; hx -= 0.25 * k; }
+      else if (t >= th - 0.08 && t < th + 0.5) { const k = E.outCubic(clamp((t - th + 0.08) / 0.12)), back = clamp((t - th - 0.15) / 0.35); P.armR.rotation.x = lerp(-3.0, -0.5, k) * (1 - back) + P.armR.rotation.x * back; P.armL.rotation.x = lerp(-2.7, -0.6, k) * (1 - back); lean += 0.35 * k * (1 - back); }
+    }
+    if (o.roar !== undefined && t >= o.roar - 0.4 && t < o.roar + 1.8) {
+      const k = Math.min(E.outCubic(clamp((t - o.roar + 0.4) / 0.4)), clamp((o.roar + 1.8 - t) / 0.4));
+      hx = lerp(hx, -0.7, k); lean -= 0.25 * k; P.armR.rotation.z = lerp(0.05, 1.3, k); P.armL.rotation.z = lerp(-0.05, -1.3, k); P.armR.rotation.x *= 1 - k; P.armL.rotation.x *= 1 - k;
+      roll += 0.04 * Math.sin(t * 40) * k;
+    } else { P.armR.rotation.z = 0.05; P.armL.rotation.z = -0.05; }
+    if (o.raise) { const k = o.raise; P.armR.rotation.x = lerp(P.armR.rotation.x, -2.9, k); }
+  }
+  if (sw !== null && kind !== 'zombie' && kind !== 'minion' && kind !== 'boss') { const k = Math.sin(Math.sqrt(sw) * Math.PI); P.armR.rotation.x = -1.6 * k - 0.2; P.armR.rotation.y = -0.4 * k; }
+  // 挨打：往后一仰
+  for (const kk of a.kicks) if (t >= kk.t && t < kk.t + 0.45) { const u = (t - kk.t) / 0.45; lean -= 0.4 * (1 - u) * (1 - u); hx += 0.2 * (1 - u); }
+  if (o.cheer) { const c = o.cheer, ph = t * 7 + seed * 2; P.armR.rotation.set(0, 0, 2.6 * c + 0.25 * Math.sin(ph)); P.armL.rotation.set(0, 0, -2.6 * c - 0.25 * Math.sin(ph + 1)); y += Math.abs(Math.sin(ph * 0.5)) * 0.35 * c; hx -= 0.25 * c; }
+  P.group.position.y = y;
+  P.head.rotation.set(hx, hy, hz);
+  P.body.position.y = 0; P.body.rotation.set(lean, 0, roll);
+  const hurt = a.kicks.some(k => t >= k.t && t < k.t + 0.5) || t >= dead;
   P.material.color.set(hurt ? '#ff6060' : (P.base || '#ffffff'));
-  if (P.cape) P.cape.rotation.x = 0.15 + 0.12 * Math.sin(t * 3.1) + Math.min(0.5, Math.hypot(s.vx, s.vz) * 0.12);
-  if (t >= a.deadAt) { const k = E.inCubic(clamp((t - a.deadAt) / 0.5)); P.body.rotation.z = k * Math.PI / 2; P.body.position.y = k * 0.1; }
-  P.group.visible = t < a.deadAt + 1.0 && (o.from === undefined || t >= o.from);
+  if (P.cape) P.cape.rotation.x = 0.15 + 0.12 * Math.sin(t * 3.1) + Math.min(0.5, sp * 0.12) + Math.max(0, -lean) * 0.8;
+  if (t >= dead) { const k = E.inCubic(clamp((t - dead) / 0.5)); P.body.rotation.z = k * Math.PI / 2; P.body.position.y = k * 0.1; const g = clamp((t - dead - 0.5) / 0.3); P.group.scale.setScalar((P.s0 || 1) * (1 - 0.6 * g)); }
+  else P.group.scale.setScalar(P.s0 || 1);
+  P.group.visible = t < dead + 0.78 && (o.from === undefined || t >= o.from);
   return s;
 }
 
 // =================================================================== 过场（RPG 地图开场 / 结尾的“过场动画”：镜头沿平滑样条飞，不抖）
-function TT() { const G = game(); return once('TT', () => ({ introEnd: L('R01').start - 0.4, p2: G.p2, fly0: L('N07').start - 0.4, dawn: L('R21').start })); }
+function TT() { const G = game(); return once('TT', () => ({ pro: R.PRO.end, introEnd: L('R01').start - 0.4, p2: G.p2, fly0: L('N07').start - 0.4, orbit1: L('N07').start + 9.6, dawn: L('R21').start })); }
 function cat(p0, p1, p2, p3, u) { const u2 = u * u, u3 = u2 * u; return p1.map((_, i) => 0.5 * (2 * p1[i] + (-p0[i] + p2[i]) * u + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * u2 + (-p0[i] + 3 * p1[i] - 3 * p2[i] + p3[i]) * u3)); }
 function spline(keys, k) { const n = keys.length - 1, f = clamp(k) * n, i = Math.min(n - 1, Math.floor(f)), u = f - i; const g = j => keys[Math.max(0, Math.min(n, j))]; return cat(g(i - 1), g(i), g(i + 1), g(i + 2), u); }
 const eyeOf = (a, t) => { const s = sample(a, t), cp = Math.cos(s.pitch); return { pos: [s.x, s.y + s.eye, s.z], tgt: [s.x + Math.sin(s.yaw) * cp * 6, s.y + s.eye + Math.sin(s.pitch) * 6, s.z - Math.cos(s.yaw) * cp * 6] }; };
+const mixv = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 function cutCam(t) {
-  const T = TT(), G = game();
+  const T = TT(), G = game(), PR = R.PRO;
+  if (t < T.pro) {
+    // 第五轮序章（夜里）：A 院子里的封印碎掉、光柱冲上天 → B 镜头抬起来看塔顶：Boss 现身、怒吼 → C 田野里僵尸从土里爬出来
+    if (t < 4.3) { const k = E.inOutSine(t / 4.3), up = E.inOutSine(clamp((t - PR.shatter) / 1.1)); return { pos: mixv([0.5, 5.3, -103.2], [0.5, 6.4, -107.6], k), tgt: mixv(mixv([0.5, 4.2, -118.5], [0.5, 5.6, -119], k), [0.5, 17, -121], up) }; }
+    if (t < PR.fieldCut) { const k = E.inOutSine((t - 4.3) / (PR.fieldCut - 4.3)); return { pos: mixv([8.5, 15.5, -110.5], [4.2, 21.8, -117.0], k), tgt: mixv([0.5, 17, -121], [R.ROOF[0], R.ROOF[1] + 2.4, R.ROOF[2]], E.outCubic(clamp((t - 4.3) / 1.2))) }; }
+    const k = E.inOutSine((t - PR.fieldCut) / (T.pro - PR.fieldCut));
+    return { pos: mixv([1.2, 1.3, -24.6], [0.8, 2.1, -22.8], k), tgt: mixv([1.4, 1.5, -30.2], [0.5, 5.0, -40], E.inOutSine(clamp((t - 10.0) / 1.2))) };
+  }
   if (t < T.introEnd) {
-    const e = eyeOf(G.me, T.introEnd), k = E.inOutSine(t / T.introEnd);
-    // 开场：日出时从北边群山上空起飞 → 掠过崖顶的瀑布 → 俯冲进山谷看见整座古城和塔 → 飞过城墙、田野 → 落到村口，接上第一人称
-    const P = [[0.5, 34, -226], [8, 28, -170], [52, 30, -128], [30, 21, -88], [7, 12, -42], [0.5, 4.6, 11], e.pos];
-    const Q = [[0.5, 12, -130], [20, 12, -118], [43, 12, -103], [0, 5, -100], [0, 2, -12], [0.5, 2.3, -2], e.tgt];
+    const e = eyeOf(G.me, T.introEnd), k = E.inOutSine((t - T.pro) / (T.introEnd - T.pro));
+    // 天亮：从塔的上空起飞 → 掠过古城、湖边 → 顺着山谷一路飞过城墙、田野 → 落到正在被僵尸袭击的村口，接上第一人称
+    const P = [[0.5, 44, -160], [-12, 33, -128], [-26, 24, -94], [-14, 15, -58], [0.5, 8, -16], [0.5, 4.0, 6.5], e.pos];
+    const Q = [[0.5, 14, -125], [0.5, 9, -112], [0, 5, -86], [0.5, 3, -50], [0.5, 2, -8], [-0.5, 1.8, -4], e.tgt];
     return { pos: spline(P, k), tgt: spline(Q, k) };
   }
   if (t >= T.fly0) {
-    const e = eyeOf(G.me, T.fly0), k = E.inOutSine(clamp((t - T.fly0) / (TL.duration - T.fly0)));
-    const P = [e.pos, [0.5, 16, -108], [-10, 25, -98], [10, 28, -78], [3, 33, -60], [0.5, 37, -50]];
-    const Q = [e.tgt, [0.5, 4, -90], [0.5, 4, -84], [0.5, 4, -92], [0.5, 8, -106], [0.5, 10, -122]];
-    return { pos: spline(P, k), tgt: spline(Q, k) };
+    // 第五轮结尾：第三人称绕着主角转（举起玉剑，队友、村长、长老在欢呼）→ 往后拉高，看整座古城、金色光柱和烟花
+    const h = sample(G.me, T.fly0), H0 = [h.x, h.y, h.z];
+    const orbit = tt => { const u = E.inOutSine(clamp((tt - T.fly0) / (T.orbit1 - T.fly0))), th = Math.PI * lerp(0.42, -0.4, u), r = lerp(3.6, 6.4, u), hh = lerp(0.9, 2.8, u);
+      return { pos: [H0[0] + Math.sin(th) * r, H0[1] + hh, H0[2] + Math.cos(th) * r], tgt: mixv([H0[0], H0[1] + 1.7, H0[2]], [0.5, 12, -125], 0.3 * u) }; };
+    if (t < T.orbit1) return orbit(t);
+    const o = orbit(T.orbit1), k = E.inOutSine(clamp((t - T.orbit1) / (L('R22').end + 0.8 - T.orbit1)));
+    return { pos: spline([o.pos, [0.5, 9, -103], [0.5, 20, -86], [0.5, 32, -68]], k), tgt: spline([o.tgt, [0.5, 11, -122], [0.5, 15, -127], [0.5, 19, -134]], k) };
   }
   return null;
 }
 
 // =================================================================== 每一帧
 function skyAt(t) {
-  const T = TT(); const m = once('sky', () => [['cine_dawn', 0], ['cine_morning', T.introEnd], ['cine_day', L('R05').start], ['cine_day', L('R14').start - 2], ['cine_morning', L('R16').start], ['cine_morning', T.p2], ['night', T.p2 + 1.6], ['night', T.dawn], ['cine_morning', T.dawn + 5], ['cine_morning', TL.duration + 2]]);
+  const T = TT(); const m = once('sky', () => [['night', 0], ['night', T.pro - 0.45], ['cine_dawn', T.pro + 0.1], ['cine_morning', T.introEnd], ['cine_day', L('R05').start], ['cine_day', L('R14').start - 2], ['cine_morning', L('R16').start], ['cine_morning', T.p2], ['night', T.p2 + 1.6], ['night', T.fly0 + 0.3], ['cine_dawn', T.fly0 + 4.5], ['cine_morning', T.fly0 + 13], ['cine_morning', TL.duration + 2]]);
   const NIGHT = once('nightPreset', () => mixPreset('cine_moon', 'cine_dusk', 0.38));
   const P = n => (n === 'night' ? NIGHT : n);
   for (let i = 0; i < m.length - 1; i++) if (t < m[i + 1][1]) return m[i][0] === m[i + 1][0] ? P(m[i][0]) : mixPreset(P(m[i][0]), P(m[i + 1][0]), E.inOutSine(prog(t, m[i][1], m[i + 1][1] - m[i][1])));
@@ -164,19 +230,25 @@ function gameFrame(t) {
   if (!S.burst) {
     // 砍中：一小撮红色碎屑；怪死了冒白烟；Boss 死了放一大团金光
     for (const [tt, who, tgt] of G.hits) { if (who !== 'me') continue; const s = sample(G[tgt], tt); S.fx.add(tt, [s.x, s.y + (tgt === 'boss' ? 2.2 : 1.2), s.z], { n: 10, speed: 1.4, gravity: 6, size: 0.06, colors: ['#ff5555', '#aa2222'], seed: Math.round(tt * 31), life: 0.5 }); }
-    for (const m of R.MOBS) { const a = G[m.id]; if (a.deadAt === Infinity) continue; const s = sample(a, a.deadAt); S.fx.add(a.deadAt + 0.95, [s.x, s.y + 0.6, s.z], { n: m.id === 'boss' ? 160 : 36, speed: m.id === 'boss' ? 3 : 1.2, gravity: -0.6, size: m.id === 'boss' ? 0.16 : 0.12, colors: m.id === 'boss' ? ['#ffd36a', '#fff2b0', '#ffffff'] : ['#ffffff', '#dddddd'], seed: 40 + m.id.length, life: 1.2, up: 0.6 }); }
+    { const a = G.boss, s = sample(a, a.deadAt); S.fx.add(a.deadAt + 0.75, [s.x, s.y + 0.6, s.z], { n: 160, speed: 3, gravity: -0.6, size: 0.16, colors: ['#ffd36a', '#fff2b0', '#ffffff'], seed: 46, life: 1.2, up: 0.6 }); }
+    // 从土里爬出来：一圈土块往外溅（田野的僵尸、序章里的僵尸）
+    const dirt = (tt, x, z, seed) => S.fx.add(tt, [x, 1.05, z], { n: 34, speed: 2.2, gravity: 9, size: 0.11, colors: ['#6b4a2a', '#8a6038', '#4a7a30', '#3e2a18'], seed, life: 1.0, up: 1.2 });
+    for (const [id, tt] of Object.entries(G.rise)) { const s0 = sample(G[id], tt); dirt(tt, s0.x, s0.z, 60 + id.charCodeAt(1)); dirt(tt + 0.6, s0.x, s0.z, 70 + id.charCodeAt(1)); }
+    R.PRO.rise.forEach((tt, k) => { const p = R.PRO_ZOMBIES[k]; dirt(tt, p[0], p[2], 80 + k); dirt(tt + 0.6, p[0], p[2], 85 + k); });
+    // Boss 从塔顶跳下来落地：一圈碎石
+    { const s0 = sample(G.boss, G.bossDrop + 0.6); S.fx.add(G.bossDrop + 0.6, [s0.x, s0.y + 0.1, s0.z], { n: 70, speed: 4, gravity: 9, size: 0.14, colors: ['#8a8a8a', '#c9b48a', '#5a5a5a'], seed: 91, life: 1.2, up: 1.5 }); }
     S.fx.add(G.openAt, [R.CMD[0] + 0.5, R.CMD[1] + 1.1, R.CMD[2] + 0.5], { n: 24, speed: 0.8, gravity: -1, size: 0.07, colors: ['#ffd090', '#ffffff'], seed: 7, life: 0.9 });
     for (const id of ['m1', 'm2', 'm3']) { const s0 = sample(G[id], G.spawn); S.fx.add(G.spawn, [s0.x, s0.y + 0.8, s0.z], { n: 50, speed: 1.6, gravity: -0.8, size: 0.12, colors: ['#8a4ad8', '#d0a0ff', '#2a1040'], seed: 90 + id.charCodeAt(1), life: 1.0 }); }
     S.fx.add(G.p2, [0.5, 6.5, -116.5], { n: 120, speed: 4, gravity: 1, size: 0.12, colors: ['#8a4ad8', '#ffffff'], seed: 99, life: 1.2 });
     S.burst = true;
   }
   // 金色的灯：Boss 第二阶段一入夜就灭；打完以后从院子往外一盏盏亮
-  { const T = TT(); S.lamps.forEach(l => { const lit = !(t >= T.p2 + 0.4 && t < T.fly0 + 1.2 + l.rank * 0.11); l.on.visible = lit; l.off.visible = !lit; }); }
+  { const T = TT(); S.lamps.forEach(l => { const lit = !(t >= T.p2 + 0.4 && t < T.fly0 + 1.2 + l.rank * 0.11) && !(t >= R.PRO.roar + 0.2 && t < T.pro); l.on.visible = lit; l.off.visible = !lit; }); }
   // 闪电
   { const T = TT(), G2 = game(); const lt = [T.p2 + 0.15, T.p2 + 2.4, T.p2 + 4.6, G2.bossDie - 0.25]; S.bolts.forEach((b, k) => { b.visible = t >= lt[k] && t < lt[k] + 0.22; }); }
   { const T = TT(), G2 = game(), b = sample(G2.boss, Math.min(t, G2.bossDie)); S.aura.position.set(b.x, b.y + 3, b.z); S.aura.intensity = 6 * env(t, T.p2, G2.bossDie + 0.6, 0.8, 0.6); }
   // 大门：命令方块执行的那一刻消失；命令方块亮一下
-  S.gate.forEach(m => { m.visible = t < G.openAt; });
+  S.gate.visible = t < G.openAt; S.gate.userData.box.material.opacity = 0.32 + 0.12 * Math.sin(t * 5); S.gate.userData.rune.rotation.z = t * 0.7; S.gate.userData.rune.material.opacity = 0.7 + 0.3 * Math.sin(t * 3);
   S.cmdGlow.intensity = 3.5 * env(t, G.openAt - 0.15, G.openAt + 1.2, 0.1, 0.8);
   const me = sample(G.me, t);
   S.plate.scale.y = Math.abs(me.x - R.PLATE[0] - 0.5) < 0.8 && Math.abs(me.z - R.PLATE[2] - 0.5) < 0.8 && me.y < 1.1 ? 0.5 : 1;
@@ -188,9 +260,61 @@ function gameFrame(t) {
     S.models = {};
     for (const m of R.MOBS) { const P = makeMob(m.kind); st.add(P); S.models[m.id] = P; }
     S.allies = R.ALLIES.map((a, k) => { const P = makePlayer({ classic: ['alex_blue', 'steve_red'][k] }); st.add(P); P.hold(itemMesh('sword', 'sword_iron', 0.5)); return P; });
+    // 序章用的：塔顶的 Boss、田野里爬出来的三只僵尸；结尾第三人称用的“我”
+    S.pro = { boss: makeMob('boss'), zs: R.PRO_ZOMBIES.map(() => makeMob('zombie')) }; st.add(S.pro.boss); S.pro.zs.forEach(z => st.add(z));
+    S.hero = makePlayer({ skin: { shirt: '#3a7bd5', seed: 2 } }); S.hero.hold(itemMesh('sword', 'sword_jade', 0.6)); st.add(S.hero);
+    S.heroGlow = F.makeOrb('#7fffb0', 1.6); st.add(S.heroGlow); S.heroLight = new THREE.PointLight('#ffe0a0', 0, 16, 1.2); st.add(S.heroLight);
+    S.mobOpt = {};
+    for (const m of R.MOBS) {
+      const a = G[m.id], ch = a.tasks.find(k => k.kind === 'chase');
+      S.mobOpt[m.id] = { kind: m.kind, seed: m.id.charCodeAt(1) + m.id.length * 3, aggro: ch ? ch.t0 : undefined, rise: G.rise[m.id], from: m.kind === 'minion' ? G.spawn : G.rise[m.id] ?? (m.kind === 'boss' ? G.bossDrop : undefined),
+        shots: (G.shots || []).filter(q => q.from === m.id), slams: m.kind === 'boss' ? G.hits.filter(h => h[1] === 'boss').map(h => h[0]) : [], roar: m.kind === 'boss' ? G.p2 + 0.2 : undefined };
+    }
   }
-  for (const m of R.MOBS) poseAgent(S.models[m.id], G[m.id], t, { zombieArms: m.kind === 'zombie' || m.kind === 'minion', from: m.kind === 'minion' ? G.spawn : undefined });
-  R.ALLIES.forEach((a, k) => poseAgent(S.allies[k], G[a.id], t, { from: L('R12').start - 1.6 }));
+  const T5 = TT(), endK = clamp((t - T5.fly0 - 0.4) / 0.6);
+  for (const m of R.MOBS) {
+    const P = S.models[m.id], s0 = poseAgent(P, G[m.id], t, S.mobOpt[m.id]);
+    // Boss 从塔顶跳下来：从塔顶划一道弧线落到院子里
+    if (m.kind === 'boss' && t < G.bossDrop + 0.6) { const k = clamp((t - G.bossDrop) / 0.6); P.group.position.set(lerp(R.ROOF[0], s0.x, k), lerp(R.ROOF[1], s0.y, k) + Math.sin(k * Math.PI) * 3, lerp(R.ROOF[2], s0.z, k)); }
+  }
+  R.ALLIES.forEach((a, k) => poseAgent(S.allies[k], G[a.id], t, { from: L('R12').start - 1.6, seed: 5 + k * 3, cheer: endK }));
+  // 序章：塔顶的 Boss（一团紫光里现身 → 举剑怒吼），田野里的僵尸从土里爬出来
+  { const PR = R.PRO, B = S.pro.boss, on = t >= PR.mat && t < T5.pro;
+    B.group.visible = on && t < PR.fieldCut;
+    if (B.group.visible) {
+      at(B, R.ROOF[0], R.ROOF[1], R.ROOF[2], 0); B.group.scale.setScalar(B.s0 * (0.4 + 0.6 * E.outBack(clamp((t - PR.mat) / 0.4))));
+      const rk = Math.min(E.outCubic(clamp((t - PR.roar + 0.5) / 0.5)), 1), br = Math.sin(t * 2.2);
+      B.body.scale.set(1, 1 + 0.02 * br, 1); B.head.rotation.set(-0.15 - 0.55 * rk * clamp((PR.roar + 1.6 - t) / 0.5 + 0.3), 0, 0);
+      B.armR.rotation.set(-2.95 * rk, 0, 0.05); B.armL.rotation.set(0, 0, -0.05 - 1.25 * rk); B.legR.rotation.set(0, 0, 0); B.legL.rotation.set(0, 0, 0);
+      B.body.rotation.set(-0.22 * rk * clamp((PR.roar + 1.6 - t) / 0.5 + 0.4) + 0.02 * Math.sin(t * 40) * env(t, PR.roar, PR.roar + 1.4, 0.05, 0.4), 0, 0.04 * Math.sin(t * 1.1));
+      if (B.cape) B.cape.rotation.x = 0.3 + 0.2 * Math.sin(t * 4.3) + 0.3 * rk;
+    }
+    S.pro.zs.forEach((Z, k) => {
+      const t0 = PR.rise[k], p = R.PRO_ZOMBIES[k]; Z.group.visible = t >= t0 && t < T5.pro; if (!Z.group.visible) return;
+      const u = clamp((t - t0) / 1.3), sd = k * 2.1;
+      at(Z, p[0], p[1] - (1 - E.outCubic(u)) * 1.9, p[2], 0.3 * (k - 1) + Math.PI * 0 );
+      Z.armR.rotation.set(-1.45 + 0.15 * Math.sin(t * 2.3 + sd), 0, 0.05); Z.armL.rotation.set(-1.45 + 0.15 * Math.sin(t * 2.1 + sd + 1), 0, -0.05);
+      Z.legR.rotation.set(0, 0, 0); Z.legL.rotation.set(0, 0, 0);
+      Z.head.rotation.set(-0.1, 0.5 * Math.sin(t * 0.8 + sd), 0.2 * Math.sin(t * 0.9 + sd));
+      Z.body.rotation.set(0.12 + 0.5 * (1 - u), 0, 0.08 * Math.sin(t * 1.6 + sd) + 0.1 * Math.sin(t * 14) * (1 - u));
+    });
+  }
+  // 序章的光：封印处一团紫光；Boss 现身以后跟到塔顶
+  { if (!S.proLight) { S.proLight = new THREE.PointLight('#b060ff', 0, 34, 1.1); st.add(S.proLight); }
+    const PR = R.PRO, onRoof = t >= PR.mat - 0.3, fld = t >= PR.fieldCut; S.proLight.position.set(...(fld ? [1.2, 3.2, -26.5] : onRoof ? [R.ROOF[0], R.ROOF[1] + 3, R.ROOF[2] + 3] : [R.SEAL[0], R.SEAL[1] + 2, R.SEAL[2]]));
+    S.proLight.intensity = (fld ? 5 : 9) * env(t, 0, TT().pro, 0.8, 0.3) * (1 + 0.3 * Math.sin(t * 9)) + (t >= PR.shatter && t < PR.shatter + 1.5 ? 25 * (1 - (t - PR.shatter) / 1.5) : 0); }
+  // 结尾：第三人称的“我”举起玉剑；村长和长老也来到院子里
+  { const on = t >= T5.fly0; S.hero.group.visible = on; S.heroGlow.visible = on; if (!on) S.heroLight.intensity = 0;
+    if (on) {
+      const h = sample(G.me, T5.fly0), yaw = 0, rk = E.outBack(clamp((t - T5.fly0 - 0.5) / 0.7));
+      at(S.hero, h.x, h.y, h.z, yaw); S.hero.pose({ look: [0, 0.35 * rk] });
+      S.hero.armR.rotation.set(-2.95 * rk, 0, 0.1); S.hero.armL.rotation.set(0, 0, -0.05 - 0.4 * rk);
+      S.hero.body.rotation.set(-0.06 * rk, 0, 0);
+      const tip = new THREE.Vector3(0, -22 * 0.9 / 16, 3 * 0.9 / 16); S.hero.armR.updateWorldMatrix(true, false); tip.applyMatrix4(S.hero.armR.matrixWorld);
+      S.heroGlow.position.copy(tip); S.heroLight.position.set(h.x, h.y + 3.5, h.z + 1.5); S.heroLight.intensity = 6 * rk; S.heroGlow.scale.setScalar((1.2 + 0.3 * Math.sin(t * 6)) * rk); S.heroGlow.material.opacity = 0.9;
+      at(S.chief, -2.2, 4, -119.6, 0.4); at(S.elder, 3.0, 4, -119.8, -0.4);
+    } else { at(S.chief, R.CHIEF[0], R.CHIEF[1], R.CHIEF[2], 0); at(S.elder, R.ELDER[0], R.ELDER[1], R.ELDER[2], 0); }
+  }
   // 我：相机 = 眼睛
   // 挨打时镜头往一边歪一下（原版的 hurtCameraEffect：10 tick，sin(k⁴·π)·14°）
   let roll = 0; for (const kk of G.me.kicks) if (t >= kk.t && t < kk.t + 0.5) { const k = 1 - (t - kk.t) / 0.5; roll = -Math.sin(k * k * k * k * Math.PI) * 14 * Math.PI / 180; }
@@ -202,7 +326,7 @@ function gameFrame(t) {
   if (!S.hand) { S.hand = makeHand(); st.camera.add(S.hand.group); }
   if (!S.fxr) S.fxr = setupFX(st, G, TT());
   const shake = S.fxr.update(t);
-  if (shake && !cut) { st.camera.translateX(shake[0]); st.camera.translateY(shake[1]); }
+  if (shake) { st.camera.translateX(shake[0] * (cut ? 0.6 : 1)); st.camera.translateY(shake[1] * (cut ? 0.6 : 1)); }
   S.hand.group.visible = !cut;
   S.hand.update(me, swingAt(G.me, t), heldAt(G.me, t), bv);
   if (S.coverMe) S.coverMe.group.visible = false;
@@ -257,7 +381,7 @@ function mobLabels(g, t, st) {
   const G = game();
   for (const m of R.MOBS) {
     if (m.id === 'boss') continue;
-    const a = G[m.id]; if (t >= a.deadAt + 0.6 || (m.kind === 'minion' && t < G.spawn)) continue;
+    const a = G[m.id]; if (t >= a.deadAt + 0.6 || (m.kind === 'minion' && t < G.spawn) || (G.rise[m.id] !== undefined && t < G.rise[m.id] + 1.1)) continue;
     const s = sample(a, Math.min(t, a.deadAt));
     const zone = z => (z > -47 ? 0 : z > -72.5 ? 1 : 2);
     if (zone(s.z) !== zone(st.camera.position.z)) continue;           // 隔着墙的怪不显示名字
@@ -289,22 +413,44 @@ function cutsceneOverlay(g, t) {
   const T = TT(), inA = t < T.introEnd + 0.3, inB = t >= T.fly0 - 0.3;
   const bar = inA ? 1 - prog(t, T.introEnd - 0.5, 0.8) : prog(t, T.fly0 - 0.3, 0.8);
   if (bar > 0) { g.fillStyle = '#000'; g.fillRect(0, 0, W, 96 * bar); g.fillRect(0, H - 96 * bar, W, 96 * bar); }
-  const a = env(t, 2.2, T.introEnd - 1.4, 0.6, 0.6);
+  // 序章：一开始从黑里淡进来；角落一行小字
+  if (t < 1.2) { g.fillStyle = `rgba(0,0,0,${1 - prog(t, 0, 1.2)})`; g.fillRect(0, 0, W, H); }
+  { const a = env(t, 0.8, 3.6, 0.6, 0.6); if (a > 0) O.kicker(g, '序章 · 封印碎裂之夜', W / 2, H - 150, a, { size: 28, spacing: 14, color: '#d8b8ff', family: O.FONT.serif, weight: 600 }); }
+  // 序章 → 天亮：白光一闪
+  { const k = env(t, T.pro - 0.5, T.pro + 0.7, 0.45, 0.65); if (k > 0) { g.fillStyle = `rgba(255,250,240,${k})`; g.fillRect(0, 0, W, H); } }
+  const a = env(t, T.pro + 1.2, T.introEnd - 1.2, 0.6, 0.6);
   if (a > 0) {
     g.save(); g.globalAlpha = a;
     O.kicker(g, '主线任务', W / 2, H / 2 - 92, 1, { size: 30, spacing: 16, color: '#ffd36a', family: O.FONT.serif, weight: 600 });
     O.txt(g, '古城的异变', W / 2, H / 2 + 20, { size: 120, family: O.FONT.serif, weight: 900, color: O.COL.bone, spacing: 18, align: 'center', shadowBlur: 30, shadowColor: 'rgba(0,0,0,0.7)' });
-    g.fillStyle = '#c9a227'; const wv = 520 * E.outCubic(prog(t, 2.4, 1.2)); g.fillRect(W / 2 - wv / 2, H / 2 + 56, wv, 3);
+    g.fillStyle = '#c9a227'; const wv = 520 * E.outCubic(prog(t, T.pro + 1.4, 1.2)); g.fillRect(W / 2 - wv / 2, H / 2 + 56, wv, 3);
     g.restore();
+  }
+  if (inB) {
+    // 结尾：任务完成的横幅（RPG 地图里那种）、长老的话
+    const b = env(t, T.fly0 + 1.0, T.fly0 + 5.8, 0.4, 0.6);
+    if (b > 0) {
+      g.save(); g.globalAlpha = b;
+      const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, 'rgba(20,14,4,0)'); gr.addColorStop(0.5, 'rgba(20,14,4,0.72)'); gr.addColorStop(1, 'rgba(20,14,4,0)');
+      const yb = 330; g.fillStyle = gr; g.fillRect(0, yb - 170, W, 190);
+      O.kicker(g, '主线任务完成', W / 2, yb - 110, 1, { size: 30, spacing: 16, color: '#ffd36a', family: O.FONT.serif, weight: 600 });
+      O.txt(g, '古城的异变', W / 2, yb - 20, { size: 86, family: O.FONT.serif, weight: 900, color: '#fff6dc', spacing: 14, align: 'center', shadowBlur: 24, shadowColor: 'rgba(255,190,60,0.6)' });
+      const wv = 640 * E.outCubic(prog(t, T.fly0 + 1.2, 1.0)); g.fillStyle = '#c9a227'; g.fillRect(W / 2 - wv / 2, yb + 6, wv, 3);
+      g.restore();
+      HUD.mcText(g, '经验 +1200   ·   称号「古城守护者」', W / 2, yb + 60, { size: 30, color: '#ffff55', align: 'center' });
+    }
+    dialog(g, t, T.fly0 + 6.2, T.fly0 + 11.6, '长老', '封印重新合上了，古城的灯又亮了。多谢少侠！');
   }
   return inA || inB;
 }
 function gameOverlay(g, t, s, st) {
   const G = game(), T = TT();
   // 闪电：整个屏幕白一下
-  for (const lt of [T.p2 + 0.15, T.p2 + 2.4, T.p2 + 4.6, G.bossDie - 0.25]) { const k = 1 - (t - lt) / 0.35; if (k > 0 && k <= 1) { g.fillStyle = `rgba(235,240,255,${0.55 * k * k})`; g.fillRect(0, 0, W, H); } }
+  for (const lt of [T.p2 + 0.15, T.p2 + 2.4, T.p2 + 4.6, G.bossDie - 0.25, ...R.PRO.bolts, R.PRO.shatter, G.thunder - 0.05]) { const k = 1 - (t - lt) / 0.35; if (k > 0 && k <= 1) { g.fillStyle = `rgba(235,240,255,${0.55 * k * k})`; g.fillRect(0, 0, W, H); } }
   // 升级、终结技：屏幕亮一下（金色 / 白色）
   { const k = 1 - (t - G.levelUp) / 0.6; if (k > 0 && k <= 1) { g.fillStyle = `rgba(255,214,110,${0.28 * k * k})`; g.fillRect(0, 0, W, H); } }
+  { const k = 1 - (t - G.whirl) / 0.4; if (k > 0 && k <= 1) { g.fillStyle = `rgba(255,214,110,${0.22 * k * k})`; g.fillRect(0, 0, W, H); } }
+  { const k = 1 - (t - R.PRO.roar) / 0.9; if (k > 0 && k <= 1) { g.fillStyle = `rgba(120,20,60,${0.35 * k})`; g.fillRect(0, 0, W, H); } }
   { const k = 1 - (t - G.bossDie) / 0.8; if (k > 0 && k <= 1) { g.fillStyle = `rgba(255,248,220,${0.6 * k * k})`; g.fillRect(0, 0, W, H); } }
   const cut = cutsceneOverlay(g, t);
   if (cut) { endCard(g, t); return; }
@@ -314,19 +460,21 @@ function gameOverlay(g, t, s, st) {
   HUD.hotbar(g, [held ? { icon: `sprite:sword:${held}` } : null, { icon: 'sprite:apple:apple', n: 5 }], 0, { hearts: G.hpAt('me', t) / 2, xp: clamp(((t / TL.duration) * 3.3) % 1), level: lvl });
   mobLabels(g, t, st); bossBar(g, t);
   // 任务栏（右边的计分板位置）
-  const steps = [[0, '和村长说话'], [L('R02').start + 1, '前往北边的古城'], [L('R05').start, '清理田野里的僵尸'], [L('R08').start, '打开城门'], [G.openAt + 1, '穿过地牢'], [L('R14').start, '找到古城的长老'], [L('R18').start + 1, '登上院子'], [L('R20').start, '击败古城之主'], [G.bossDie + 0.6, '任务完成！']];
+  const steps = [[0, '保护村子'], [G.village[1] + 0.6, '和村长说话'], [L('R02').start + 1, '前往北边的古城'], [L('R05').start, '清理田野里的僵尸'], [L('R08').start, '打开城门'], [G.openAt + 1, '穿过地牢'], [L('R14').start, '找到古城的长老'], [L('R18').start + 1, '登上院子'], [L('R20').start, '击败古城之主'], [G.bossDie + 0.6, '任务完成！']];
   let cur = steps[0][1]; for (const [t0, s0] of steps) if (t >= t0) cur = s0;
   const kills = R.MOBS.filter(m => G[m.id].deadAt <= t).length;   // 一共 9 个（含 Boss 召唤的 3 只小怪）
   HUD.scoreboard(g, '任务：古城的异变', [], [['目标：', cur], ['击败：', `${kills}/${R.MOBS.length}`], ['等级：', `Lv.${lvl}`]], { alpha: 0.95 });
   // 对话框
-  dialog(g, t, 0.4, L('R02').start + 0.6, '村长', '勇者，你终于来了！北边的古城出事了……');
+  dialog(g, t, T.introEnd + 0.1, G.village[1] + 0.2, '村长', '救命啊！僵尸闯进村子了！');
+  dialog(g, t, G.village[1] + 0.5, L('R02').start + 3.4, '村长', '多谢勇者！北边古城的封印碎了，妖物都是从那儿来的……');
   dialog(g, t, wordTime('R15', '开始') - 0.4, L('R16').start + 0.4, '长老', '少侠留步。妖物就在台阶上面的院子里。');
-  dialog(g, t, G.bossDie + 1.0, L('R21').start + 3.5, '长老', '古城的灯，又亮起来了。多谢少侠！');
   // 冒险模式拆不动；命令方块开门
   actionBar(g, t, G.punchT + 0.15, '冒险模式：你不能破坏这个方块');
   actionBar(g, t, G.openAt, '[命令方块] 城门已打开', '#55ff55', 2.6);
   { const S = rpgWorld(); if (S.fxr) { S.fxr.waves.forEach(w => actionBar(g, t, w.t - 0.45, '技能：剑气', '#7fe8ff', 1.6)); } }
   actionBar(g, t, G.levelUp + 0.1, '✦ 剑术 升到 2 级 ✦', '#ffd36a', 2.2);
+  actionBar(g, t, G.whirl - 0.4, '技能：旋风斩', '#ffd36a', 1.6);
+  actionBar(g, t, G.thunder - 0.4, '技能：雷霆一击', '#9fdcff', 1.6);
   actionBar(g, t, G.bossDie - 1.4, '终结技：天剑斩', '#ffd36a', 2.0);
   // 进度达成
   [[L('R02').start + 1.2, '接受任务！', '古城的异变', 'sprite:scroll:scroll'],
@@ -379,7 +527,20 @@ function gameCues() {
   for (const id of ['s1', 'boss']) { const h = G.hits.find(q => q[1] === 'me' && q[2] === id); if (h) out.push({ t: h[0] - 0.38, sfx: 'whoosh' }); }
   out.push({ t: G.bossDie, sfx: 'boom' }, { t: G.bossDie + 0.05, sfx: 'shatter' }, { t: G.levelUp + 0.05, sfx: 'rise' });
   out.push({ t: G.levelUp, sfx: 'ding' }, { t: G.openAt, sfx: 'click' }, { t: G.openAt + 0.05, sfx: 'place' }, { t: G.chestT, sfx: 'chest' }, { t: G.chestT + 1.2, sfx: 'equip' }, { t: G.bossDie + 0.6, sfx: 'coin' });
-  [['soft', 0], ['sparkle', 0.2], ['soft', TT().introEnd], ['light', L('R03').start], ['mid', L('R05').start], ['light', L('R08').start], ['mid', L('R11').start], ['melody', L('R14').start], ['sparkle', L('R17').start], ['mid', L('R20').start - 0.5], ['mid', G.p2], ['finale', G.bossDie + 0.5]].forEach(([name, t]) => out.push({ t, sfx: 'score', name }));
+  // 第五轮：序章、骷髅放箭、技能、Boss 落地 / 蓄力、结尾的烟花
+  { const PR = R.PRO, T = TT();
+    out.push({ t: 0.3, sfx: 'riser' }, { t: PR.shatter, sfx: 'boom' }, { t: PR.shatter + 0.03, sfx: 'shatter' }, { t: PR.mat - 1.2, sfx: 'whoosh' }, { t: PR.mat + 0.1, sfx: 'braam' }, { t: PR.roar, sfx: 'braam' }, { t: PR.roar + 0.05, sfx: 'boom' });
+    PR.bolts.slice(1).forEach(tt => out.push({ t: tt, sfx: 'boom' })); PR.rise.forEach(tt => out.push({ t: tt, sfx: 'break' })); out.push({ t: T.pro - 0.5, sfx: 'swell' });
+    Object.values(G.rise).forEach(tt => out.push({ t: tt, sfx: 'break' }));
+    for (const sh of G.shots) { out.push({ t: sh.t, sfx: 'whoosh' }); if (!sh.hit) out.push({ t: sh.t + 0.32, sfx: 'stamp' }); }
+    out.push({ t: G.whirl - 0.12, sfx: 'whoosh' }, { t: G.whirl, sfx: 'boom' }, { t: G.thunder - 0.05, sfx: 'boom' }, { t: G.thunder, sfx: 'shatter' }, { t: G.openAt + 0.02, sfx: 'shatter' });
+    out.push({ t: G.bossDrop, sfx: 'whoosh' }, { t: G.bossDrop + 0.6, sfx: 'boom' });
+    G.hits.filter(h => h[1] === 'boss').forEach(h => out.push({ t: h[0] - 0.7, sfx: 'rise' }));
+    out.push({ t: G.bossDie + 1.6, sfx: 'swell' }, { t: G.bossDie + 1.9, sfx: 'rise' });
+    const S = rpgWorld(); if (!S.fxr) S.fxr = setupFX(S.st, G, T);
+    S.fxr.ex.fireworks.forEach((t0, k) => { if (k % 2 === 0) out.push({ t: t0, sfx: 'whoosh' }); out.push({ t: t0 + 1.0, sfx: k % 3 === 0 ? 'confetti' : 'pop' }); });
+  }
+  [['mid', 0], ['soft', TT().pro], ['sparkle', TT().pro + 0.2], ['soft', TT().introEnd], ['light', L('R03').start], ['mid', L('R05').start], ['light', L('R08').start], ['mid', L('R11').start], ['melody', L('R14').start], ['sparkle', L('R17').start], ['mid', L('R20').start - 0.5], ['mid', G.p2], ['finale', G.bossDie + 0.5]].forEach(([name, t]) => out.push({ t, sfx: 'score', name }));
   return out.filter(c => isFinite(c.t)).sort((a, b) => a.t - b.t);
 }
 const subLift = () => H - HUD.HUD_TOP + 8;
