@@ -75,6 +75,27 @@ for (const [x, z] of [[-11, -108], [12, -108], [-11, -131], [12, -131]]) { box(x
 // 塔：四层，每层小一圈（整数格子，中心在 x = 0.5、z = −125.5）
 for (let k = 0; k < 4; k++) { const h = 5 - k, y = 4 + k * 4, cz = -125; box(1 - h, h, y, y + 2, cz - h, cz + h - 1, (x, yy, z) => (x === 1 - h || x === h || z === cz - h || z === cz + h - 1 ? (yy === y + 2 ? 'roof' : 'wool_red') : 'plaster')); box(-h, h + 1, y + 3, y + 3, cz - h - 1, cz + h, 'roof'); }
 put(0, 20, -126, 'gold'); put(1, 20, -126, 'gold');
+// ---- 第四轮：更丰满的地图（都避开走的路和打架的地方）
+// 村子：再盖两座房子、一片麦田（栅栏围着）、路口两根挂旗子的杆子
+house(9, 4, 5, 5, [9, 2]);
+house(-14, -6, 4, 5, [-11, -8]);
+box(9, -11, 0, 0, -16, -21, 'farmland'); box(9, 13, 1, 1, -16, -21, (x, y, z) => ((x + z) % 2 ? 'wheat_block' : 'wheat_block'));
+for (let x = 8; x <= 14; x++) for (const z of [-15, -22]) put(x, 1, z, 'fence');
+for (let z = -16; z >= -21; z--) for (const x of [8, 14]) put(x, 1, z, 'fence');
+for (const x of [-2, 3]) { box(x, x, 1, 4, -22, -22, 'log'); put(x, 4, -22 + 0, 'log'); put(x, 3, -21, 'wool_red'); put(x, 2, -21, 'wool_red'); }
+// 田野：几块石头
+for (const [x, z] of [[-11, -29], [12, -40], [-6, -44], [9, -27]]) { put(x, 1, z, 'cobble'); put(x + 1, 1, z, 'stone'); put(x, 2, z, 'cobble'); }
+// 地牢：靠西墙一排木桶、几个箱子
+for (const z of [-52, -56, -61, -69]) { put(-2, 1, z, 'log'); }
+put(-2, 2, -56, 'log'); put(3, 1, -53, 'planks'); put(3, 1, -58, 'planks');
+// 古城入口的牌坊：两根大红柱子、上面一道横梁、金色的匾
+box(-5, -5, 1, 6, -73, -73, 'wool_red'); box(6, 6, 1, 6, -73, -73, 'wool_red');
+box(-7, 8, 7, 7, -73, -73, 'roof'); box(-6, 7, 8, 8, -73, -73, 'roof'); box(-4, 5, 6, 6, -73, -73, 'wool_red'); box(-1, 2, 6, 6, -73, -73, 'gold');
+// 古城里两棵开花的树
+for (const [x, z] of [[9, -91], [-8, -95]]) { box(x, x, 1, 4, z, z, 'log'); for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = 3; dy <= 6; dy++) { if (Math.abs(dx) + Math.abs(dz) + Math.max(0, dy - 5) * 2 > 3 || (dx === 0 && dz === 0 && dy < 5)) continue; if (hash(x + dx, z + dz + dy) < 0.15) continue; put(x + dx, dy, z + dz, 'cherry'); } }
+// 院子：四个火盆、两面旗子
+for (const [x, z] of [[-8, -111], [9, -111], [-8, -121], [9, -121]]) { put(x, 4, z, 'cobble'); put(x, 5, z, 'glow_gold'); }
+for (const x of [-11, 12]) { put(x, 6, -109, 'wool_red'); put(x, 5, -109, 'wool_red'); }
 export const ELDER = [-1.5, 1, -86.5];               // 长老（站着，不走动）
 export const CHIEF = [2.5, 1, -2.5];                 // 村长
 

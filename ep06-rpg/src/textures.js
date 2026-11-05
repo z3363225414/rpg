@@ -164,6 +164,9 @@ const TILE_DEFS = {
   cobble, water, lava, ice, farmland_top: farmland, wheat,
   // 命令方块：棕橙色的底、中间一个小方框（原创的像素画，只取“命令方块”的大意）
   cmd: () => bevel('#c47a46', '#e8a874', '#7a4422', (x, y) => ((x >= 4 && x <= 11 && (y === 4 || y === 11)) || (y >= 4 && y <= 11 && (x === 4 || x === 11)) ? hex('#3a2a20') : (x >= 6 && x <= 9 && y >= 6 && y <= 9) ? hex('#f0d0a0') : null)),
+  cherry: () => paint(48, (x, y, r) => (r() < 0.12 ? [0, 0, 0, 0] : mul(pick(r, P(['#f4a6c8', '#f7b8d4', '#e88ab4', '#fbd0e2'])), 0.95 + r() * 0.08))),
+  fence: () => planks(49, ['#9a7448', '#8e6a40', '#a07a4c'], '#5e4428'),
+  wheat_block: () => paint(50, (x, y, r) => (x % 3 === 1 && y > 3 ? mul(y < 8 ? hex('#d8b544') : hex('#8fae3a'), 0.9 + r() * 0.15) : [0, 0, 0, 0])),
   roof: () => paint(46, (x, y, r) => mul(hex(y % 4 === 3 ? '#1f2630' : '#36404c'), 0.92 + r() * 0.1)),
   plaster: () => paint(47, noiseOf(P(['#ece6d8', '#e4ddcc', '#f2ede2']))),
   glow_white: () => glow('#fff4d0'), glow_gold: () => glow('#ffd36a'), stone_dark: () => stone(34, ['#5b5b60', '#636369', '#55555a']),
@@ -179,7 +182,7 @@ const BLOCKS = {
   farmland: { top: 'farmland_top', side: 'dirt', bottom: 'dirt' },
 };
 export function blockFaces(type) { return BLOCKS[type] || { top: type, side: type, bottom: type }; }
-export const CUTOUT = new Set(['leaves', 'glass', 'wheat']);
+export const CUTOUT = new Set(['leaves', 'glass', 'wheat', 'cherry', 'wheat_block']);
 export const EMISSIVE = new Set(['lantern', 'glow_white', 'glow_gold', 'lava']);
 
 // ---------------------------------------------------------------- 图集
@@ -472,6 +475,7 @@ export const SPRITE_PAL = {
   sword_iron: { a: '#2a2a36', w: '#ffffff', l: '#c8d3db', g: '#c9a227', k: '#6b4a2b' },
   sword_diamond: { a: '#12615b', w: '#e8fffd', l: '#5fe8de', g: '#c9a227', k: '#6b4a2b' },
   sword_jade: { a: '#0b3d24', w: '#eafff2', l: '#3fd98a', g: '#ffd36a', k: '#8a1f1f' },
+  sword_dark: { a: '#12081c', w: '#f0d8ff', l: '#7a3ab0', g: '#ff3a3a', k: '#2a1a0a' },
   pickaxe_iron: { a: '#3a3a44', w: '#d8dde2', k: '#7a5230' },
   pickaxe_diamond: { a: '#1d4f4b', w: '#7fe9df', k: '#7a5230' },
   chest_iron: { a: '#2a2f36', l: '#b8c2ca', w: '#eef4f8' },
